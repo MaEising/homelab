@@ -1,0 +1,55 @@
+# Copy to ../<vm-name>.tf. Replace the three REQUIRED values before applying.
+resource "proxmox_virtual_environment_vm" "replace_with_resource_label" { # REQUIRED: unique label, e.g. backup_worker. Keep stable after creation.
+  name          = "replace-with-vm-name" # REQUIRED: guest name, e.g. backup-worker.
+  vm_id         = REPLACE_WITH_FREE_ID   # REQUIRED: replace with an unused numeric ID (no quotes) on proxmox: `pvesh get /cluster/nextid`
+  node_name     = "pve"
+  pool_id       = "iac"
+  started       = true                  # Start the guest when provisioned.
+  # on_boot = true                      # Optional: also start it when the Proxmox node boots.
+  scsi_hardware = "virtio-scsi-pci"
+  boot_order    = ["scsi0"]
+
+  operating_system { type = "l26" }
+  cpu { cores = 2 }
+  memory { dedicated = 4096 } # MiB
+
+  disk {
+    interface    = "scsi0"
+    datastore_id = "local-lvm"
+    import_from  = "local:import/debian-13-generic-amd64.qcow2"
+    size         = 32 # GiB, system disk
+  }
+
+  # Optional: extra data disk. Partition and mount it inside the guest.
+  # disk {
+  #   interface    = "scsi1"
+  #   datastore_id = "local-lvm"
+  #   size         = 64
+  # }
+
+  network_device {
+    bridge  = "vmbr0"
+    model   = "virtio"
+    vlan_id = 20 # Services VLAN. Set the intended VLAN explicitly.
+  }
+
+  initialization {
+    datastore_id = "local-lvm"
+    ip_config {
+      ipv4 {
+        address = "dhcp"
+        # For static IPv4, comment out DHCP and uncomment BOTH lines below.
+        # Replace the example with an allocated address outside the DHCP pool.
+        # address = "10.10.20.50/24"
+        # gateway = "10.10.20.1"
+      }
+    }
+    user_account {
+      username = "matthis"
+      keys     = [trimspace(file(pathexpand(var.admin_ssh_public_key_path)))]
+    }
+  }
+
+  serial_device {}
+  vga { type = "serial0" }
+}

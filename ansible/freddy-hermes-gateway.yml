@@ -1,0 +1,88 @@
+---
+- name: Deploy the private Hermes Telegram gateway
+  hosts: hermes-ops
+  gather_facts: false
+  become: true
+  vars:
+    telegram_item: '636b8d9b-80c1-4a55-aec1-5d03b405254b'
+    telegram_user: '5447408934'
+    gateway_env: /etc/hermes-ops/telegram.env
+  tasks:
+    - name: Read the bot token from the unlocked controller vault
+      ansible.builtin.set_fact:
+        bot_token: "{{ lookup('ansible.builtin.pipe', 'bw get password ' ~ telegram_item ~ ' --nointeraction') | trim }}"
+      no_log: true
+
+    - name: Reject empty or malformed credentials before changing the service
+      ansible.builtin.assert:
+        that: bot_token is match('^[0-9]+:[A-Za-z0-9_-]+$')
+      no_log: true
+
+    - name: Create the private service configuration directory
+      ansible.builtin.file:
+        path: /etc/hermes-ops
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Install private Telegram credentials and user allowlist
+      ansible.builtin.copy:
+        dest: '{{ gateway_env }}'
+        owner: root
+        group: root
+        mode: '0600'
+        content: |
+          TELEGRAM_BOT_TOKEN={{ bot_token }}
+          TELEGRAM_ALLOWED_USERS={{ telegram_user }}
+          TELEGRAM_ALLOW_ALL_USERS=false
+          GATEWAY_ALLOW_ALL_USERS=false
+      diff: false
+      no_log: true
+      notify: Restart Hermes gateway
+
+    - name: Install the Hermes gateway system unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/hermes-ops-gateway.service
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=Private Hermes Telegram gateway
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          Type=simple
+          User=hermes
+          WorkingDirectory=/var/lib/hermes
+          Environment=HOME=/var/lib/hermes
+          Environment=HERMES_HOME=/var/lib/hermes/.hermes
+          Environment=PATH=/var/lib/hermes/.local/bin:/usr/local/bin:/usr/bin:/bin
+          EnvironmentFile={{ gateway_env }}
+          ExecStart=/var/lib/hermes/.local/bin/hermes gateway run
+          Restart=on-failure
+          RestartSec=10
+          NoNewPrivileges=yes
+          UMask=0077
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart Hermes gateway
+
+    - name: Apply pending unit and credential changes
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable the gateway at boot and keep it running
+      ansible.builtin.systemd_service:
+        name: hermes-ops-gateway.service
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Restart Hermes gateway
+      ansible.builtin.systemd_service:
+        name: hermes-ops-gateway.service
+        daemon_reload: true
+        state: restarted

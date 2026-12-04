@@ -1,0 +1,117 @@
+---
+- name: Provision the Hermes CLI on the Debian guest
+  hosts: hermes-ops
+  gather_facts: false
+  vars:
+    runtime_home: /var/lib/hermes
+    revision: a6d60eda2aa6d0bf59189a79647ca8e35600a141  # v0.23.6
+    installer_sha256: 8d965a522cc93defb2690c3928591fb0a2a8b85e8ed727efe385cf868a89068a
+    installer: /usr/local/share/hermes-install-{{ revision }}.sh
+  tasks:
+    - name: Create the timesyncd configuration directory
+      become: true
+      ansible.builtin.file:
+        path: /etc/systemd/timesyncd.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Use OPNsense as the guest time server
+      become: true
+      ansible.builtin.copy:
+        dest: /etc/systemd/timesyncd.conf.d/90-homelab.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Time]
+          NTP=
+          NTP=10.10.20.1
+          FallbackNTP=
+      notify: Restart systemd-timesyncd
+
+    - name: Install system prerequisites and ACL support for Ansible privilege changes
+      become: true
+      ansible.builtin.apt:
+        name: [acl, ca-certificates, curl, git, tar, coreutils, libatomic1, build-essential, pkg-config, libffi-dev, libssl-dev, unzip, xz-utils]
+        state: present
+        cache_valid_time: 3600
+
+    - name: Create the runtime account without a login password
+      become: true
+      ansible.builtin.user:
+        name: hermes
+        system: true
+        home: '{{ runtime_home }}'
+        create_home: true
+        shell: /bin/bash
+        password_lock: true
+        state: present
+
+    - name: Keep runtime data private
+      become: true
+      ansible.builtin.file:
+        path: '{{ runtime_home }}/.hermes'
+        state: directory
+        owner: hermes
+        mode: '0700'
+
+    - name: Download the pinned installer and verify its checksum
+      become: true
+      ansible.builtin.get_url:
+        url: 'https://raw.githubusercontent.com/NousResearch/hermes-agent/{{ revision }}/scripts/install.sh'
+        dest: '{{ installer }}'
+        checksum: 'sha256:{{ installer_sha256 }}'
+        owner: root
+        mode: '0644'
+
+    - name: Install and verify Hermes as its runtime user
+      become: true
+      become_user: hermes
+      environment:
+        HOME: '{{ runtime_home }}'
+        HERMES_HOME: '{{ runtime_home }}/.hermes'
+        PATH: '{{ runtime_home }}/.local/bin:/usr/local/bin:/usr/bin:/bin'
+      block:
+        - name: Read current checkout revision if present
+          ansible.builtin.command:
+            argv: [git, -C, '{{ runtime_home }}/.hermes/hermes-agent', rev-parse, HEAD]
+          register: current
+          changed_when: false
+          failed_when: current.rc not in [0, 128]
+
+        - name: Check whether the CLI is executable
+          ansible.builtin.stat:
+            path: '{{ runtime_home }}/.local/bin/hermes'
+            follow: true
+          register: launcher
+
+        - name: Install the pinned CLI without browser, desktop or interactive setup
+          ansible.builtin.command:
+            argv: [/bin/bash, '{{ installer }}', --commit, '{{ revision }}', --non-interactive, --skip-browser, --skip-computer-use]
+          when: current.stdout != revision or not (launcher.stat.executable | default(false))
+
+        - name: Verify the installed revision
+          ansible.builtin.command:
+            argv: [git, -C, '{{ runtime_home }}/.hermes/hermes-agent', rev-parse, HEAD]
+          register: installed
+          changed_when: false
+          failed_when: installed.rc != 0 or installed.stdout != revision
+
+        - name: Verify the CLI starts without credentials
+          ansible.builtin.command:
+            argv: ['{{ runtime_home }}/.local/bin/hermes', --version]
+          register: cli
+          changed_when: false
+
+        - name: Report the installed version
+          ansible.builtin.debug:
+            var: cli.stdout
+  handlers:
+    - name: Restart systemd-timesyncd
+      become: true
+      ansible.builtin.systemd_service:
+        name: systemd-timesyncd.service
+        state: restarted
+

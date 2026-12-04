@@ -1,0 +1,668 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile>
+  <diagram name="Homelab">
+    <mxGraphModel page="1" pageWidth="2340.0" pageHeight="1638.0" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="2" value="HOMELAB · PHYSISCHE ANBINDUNG" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=35.1;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="78.0" y="19.5" width="1560.0" height="62.400000000000006" as="geometry" />
+        </mxCell>
+        <mxCell id="3" value="" style="ellipse;fillColor=#e2e8f0;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="130.0" y="136.5" width="117.0" height="75.4" as="geometry" />
+        </mxCell>
+        <mxCell id="4" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="156.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="221.0" y="174.20000000000002" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="5" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="188.5" y="149.5" as="sourcePoint" />
+            <mxPoint x="188.5" y="200.20000000000002" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="6" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="156.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="167.70000000000002" y="165.1" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="7" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="221.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="209.3" y="183.3" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="8" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="188.5" y="149.5" as="sourcePoint" />
+            <mxPoint x="197.6" y="159.9" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="9" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="188.5" y="200.20000000000002" as="sourcePoint" />
+            <mxPoint x="179.4" y="189.8" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="10" value="Internet" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="6.5" y="227.5" width="364.0" height="84.5" as="geometry" />
+        </mxCell>
+        <mxCell id="11" value="" style="ellipse;fillColor=#e2e8f0;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="650.0" y="136.5" width="117.0" height="75.4" as="geometry" />
+        </mxCell>
+        <mxCell id="12" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="676.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="741.0" y="174.20000000000002" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="13" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="708.5" y="149.5" as="sourcePoint" />
+            <mxPoint x="708.5" y="200.20000000000002" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="14" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="676.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="687.7" y="165.1" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="15" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="741.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="729.3000000000001" y="183.3" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="16" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="708.5" y="149.5" as="sourcePoint" />
+            <mxPoint x="717.6" y="159.9" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="17" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="708.5" y="200.20000000000002" as="sourcePoint" />
+            <mxPoint x="699.4" y="189.8" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="18" value="Speedport&lt;br&gt;192.168.2.1" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="526.5" y="227.5" width="364.0" height="84.5" as="geometry" />
+        </mxCell>
+        <mxCell id="19" value="" style="ellipse;fillColor=#e2e8f0;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1300.0" y="136.5" width="117.0" height="75.4" as="geometry" />
+        </mxCell>
+        <mxCell id="20" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1326.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="1391.0" y="174.20000000000002" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="21" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1358.5" y="149.5" as="sourcePoint" />
+            <mxPoint x="1358.5" y="200.20000000000002" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="22" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1326.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="1337.7" y="165.1" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="23" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1391.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="1379.3" y="183.3" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="24" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1358.5" y="149.5" as="sourcePoint" />
+            <mxPoint x="1367.6000000000001" y="159.9" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="25" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1358.5" y="200.20000000000002" as="sourcePoint" />
+            <mxPoint x="1349.4" y="189.8" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="26" value="OPNsense&lt;br&gt;WAN: DHCP" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1176.5" y="227.5" width="364.0" height="84.5" as="geometry" />
+        </mxCell>
+        <mxCell id="27" value="" style="rounded=1;fillColor=#e2e8f0;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1950.0" y="139.1" width="130.0" height="67.60000000000001" as="geometry" />
+        </mxCell>
+        <mxCell id="28" value="" style="rounded=1;fillColor=#64748b;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1961.7" y="163.8" width="11.700000000000001" height="18.2" as="geometry" />
+        </mxCell>
+        <mxCell id="29" value="" style="rounded=1;fillColor=#64748b;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1979.9" y="163.8" width="11.700000000000001" height="18.2" as="geometry" />
+        </mxCell>
+        <mxCell id="30" value="" style="rounded=1;fillColor=#64748b;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1998.1000000000001" y="163.8" width="11.700000000000001" height="18.2" as="geometry" />
+        </mxCell>
+        <mxCell id="31" value="" style="rounded=1;fillColor=#64748b;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="2016.3000000000002" y="163.8" width="11.700000000000001" height="18.2" as="geometry" />
+        </mxCell>
+        <mxCell id="32" value="" style="rounded=1;fillColor=#64748b;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="2034.5" y="163.8" width="11.700000000000001" height="18.2" as="geometry" />
+        </mxCell>
+        <mxCell id="33" value="" style="rounded=1;fillColor=#64748b;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="2052.7000000000003" y="163.8" width="11.700000000000001" height="18.2" as="geometry" />
+        </mxCell>
+        <mxCell id="34" value="GS308E&lt;br&gt;10.10.10.2" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1826.5" y="227.5" width="364.0" height="84.5" as="geometry" />
+        </mxCell>
+        <mxCell id="35" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="247.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="650.0" y="174.20000000000002" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="36" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="767.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="1300.0" y="174.20000000000002" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="37" value="LAN → WAN" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=24.7;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="812.5" y="123.5" width="442.0" height="39.0" as="geometry" />
+        </mxCell>
+        <mxCell id="38" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1417.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="1950.0" y="174.20000000000002" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="39" value="LAN → VLAN-Trunk&lt;br&gt;10 / 20 / 30 / 40" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=23.400000000000002;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1456.0" y="97.5" width="455.0" height="71.5" as="geometry" />
+        </mxCell>
+        <mxCell id="40" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="708.5" y="136.5" as="sourcePoint" />
+            <mxPoint x="975.0" y="88.4" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="708.5" y="88.4" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="41" value="" style="rounded=1;fillColor=#f1f5f9;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="975.0" y="58.5" width="266.5" height="62.400000000000006" as="geometry" />
+        </mxCell>
+        <mxCell id="42" value="Alltags-WLAN" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=23.400000000000002;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="975.0" y="58.5" width="266.5" height="62.400000000000006" as="geometry" />
+        </mxCell>
+        <mxCell id="43" style="endArrow=none;strokeColor=#94a3b8;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2080.0" y="174.20000000000002" as="sourcePoint" />
+            <mxPoint x="305.5" y="370.5" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="2262.0" y="174.20000000000002" />
+              <mxPoint x="2262.0" y="370.5" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="45" style="endArrow=none;strokeColor=#94a3b8;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="305.5" y="370.5" as="sourcePoint" />
+            <mxPoint x="305.5" y="442.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="46" value="" style="rounded=1;fillColor=#e6f5fc;strokeColor=#1687b5;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="52.0" y="442.0" width="520.0" height="1105.0" as="geometry" />
+        </mxCell>
+        <mxCell id="47" value="VLAN 10 · Management" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=32.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="83.2" y="470.6" width="455.0" height="58.5" as="geometry" />
+        </mxCell>
+        <mxCell id="48" value="10.10.10.0/24&lt;br&gt;OPNsense: 10.10.10.1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="83.2" y="540.8000000000001" width="455.0" height="91.0" as="geometry" />
+        </mxCell>
+        <mxCell id="49" value="" style="rounded=1;fillColor=#e2e8f0;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="101.4" y="695.5" width="71.5" height="93.60000000000001" as="geometry" />
+        </mxCell>
+        <mxCell id="50" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="111.8" y="713.7" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="51" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="111.8" y="734.5" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="52" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="111.8" y="755.3000000000001" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="53" value="Proxmox&lt;br&gt;10.10.10.10" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="223.6" y="690.3000000000001" width="351.0" height="117.0" as="geometry" />
+        </mxCell>
+        <mxCell id="54" value="" style="rounded=1;fillColor=#e2e8f0;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="91.0" y="877.5" width="91.0" height="62.400000000000006" as="geometry" />
+        </mxCell>
+        <mxCell id="55" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="78.0" y="952.9" as="sourcePoint" />
+            <mxPoint x="195.0" y="952.9" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="56" value="Admin-Laptop&lt;br&gt;10.10.10.50" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="223.6" y="872.3000000000001" width="351.0" height="117.0" as="geometry" />
+        </mxCell>
+        <mxCell id="59" value="" style="rounded=1;fillColor=#e6f5fc;strokeColor=#b0bcc9;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="83.2" y="1241.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="60" value="+" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=41.6;fontColor=#8896a6;" vertex="1" parent="1">
+          <mxGeometry x="83.2" y="1241.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="61" style="endArrow=none;strokeColor=#94a3b8;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="877.5" y="370.5" as="sourcePoint" />
+            <mxPoint x="877.5" y="442.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="62" value="" style="rounded=1;fillColor=#e5f6ee;strokeColor=#238964;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="624.0" y="442.0" width="520.0" height="1105.0" as="geometry" />
+        </mxCell>
+        <mxCell id="63" value="VLAN 20 · Dienste" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=32.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="655.2" y="470.6" width="455.0" height="58.5" as="geometry" />
+        </mxCell>
+        <mxCell id="64" value="10.10.20.0/24&lt;br&gt;OPNsense: 10.10.20.1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="655.2" y="540.8000000000001" width="455.0" height="91.0" as="geometry" />
+        </mxCell>
+        <mxCell id="65" value="" style="rounded=1;fillColor=#e2e8f0;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="673.4" y="695.5" width="71.5" height="93.60000000000001" as="geometry" />
+        </mxCell>
+        <mxCell id="66" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="683.8000000000001" y="713.7" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="67" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="683.8000000000001" y="734.5" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="68" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="683.8000000000001" y="755.3000000000001" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="69" value="Docker-VM&lt;br&gt;10.10.20.10" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="795.6" y="690.3000000000001" width="351.0" height="117.0" as="geometry" />
+        </mxCell>
+        <mxCell id="70" value="" style="rounded=1;fillColor=#e2e8f0;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="673.4" y="877.5" width="71.5" height="93.60000000000001" as="geometry" />
+        </mxCell>
+        <mxCell id="71" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="683.8000000000001" y="895.7" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="72" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="683.8000000000001" y="916.5" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="73" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="683.8000000000001" y="937.3000000000001" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="74" value="Raspi5 - hermes&lt;br&gt;10.10.20.20" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="795.6" y="872.3000000000001" width="351.0" height="117.0" as="geometry" />
+        </mxCell>
+        <mxCell id="75" value="" style="rounded=1;fillColor=#e2e8f0;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="673.4" y="1059.5" width="71.5" height="93.60000000000001" as="geometry" />
+        </mxCell>
+        <mxCell id="76" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="683.8000000000001" y="1077.7" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="77" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="683.8000000000001" y="1098.5" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="78" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="683.8000000000001" y="1119.3" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="79" value="Synology NAS&lt;br&gt;10.10.20.30" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="795.6" y="1054.3" width="351.0" height="117.0" as="geometry" />
+        </mxCell>
+        <mxCell id="80" value="" style="rounded=1;fillColor=#e2e8f0;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="673.4" y="1241.5" width="71.5" height="93.60000000000001" as="geometry" />
+        </mxCell>
+        <mxCell id="81" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="683.8000000000001" y="1259.7" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="82" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="683.8000000000001" y="1280.5" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="83" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="683.8000000000001" y="1301.3" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="84" value="NetBox VM&lt;br&gt;10.10.20.40" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="795.6" y="1236.3" width="351.0" height="117.0" as="geometry" />
+        </mxCell>
+        <mxCell id="85" style="endArrow=none;strokeColor=#94a3b8;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1449.5" y="370.5" as="sourcePoint" />
+            <mxPoint x="1449.5" y="442.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="86" value="" style="rounded=1;fillColor=#fff4dc;strokeColor=#b27b16;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1196.0" y="442.0" width="520.0" height="1105.0" as="geometry" />
+        </mxCell>
+        <mxCell id="87" value="VLAN 30 · IoT" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=32.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1227.2" y="470.6" width="455.0" height="58.5" as="geometry" />
+        </mxCell>
+        <mxCell id="88" value="10.10.30.0/24&lt;br&gt;OPNsense: 10.10.30.1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1227.2" y="540.8000000000001" width="455.0" height="91.0" as="geometry" />
+        </mxCell>
+        <mxCell id="89" value="" style="rounded=1;fillColor=#fff4dc;strokeColor=#b0bcc9;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1227.2" y="695.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="90" value="+" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=41.6;fontColor=#8896a6;" vertex="1" parent="1">
+          <mxGeometry x="1227.2" y="695.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="91" value="" style="rounded=1;fillColor=#fff4dc;strokeColor=#b0bcc9;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1227.2" y="877.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="92" value="+" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=41.6;fontColor=#8896a6;" vertex="1" parent="1">
+          <mxGeometry x="1227.2" y="877.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="93" value="" style="rounded=1;fillColor=#fff4dc;strokeColor=#b0bcc9;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1227.2" y="1059.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="94" value="+" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=41.6;fontColor=#8896a6;" vertex="1" parent="1">
+          <mxGeometry x="1227.2" y="1059.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="95" value="" style="rounded=1;fillColor=#fff4dc;strokeColor=#b0bcc9;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1227.2" y="1241.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="96" value="+" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=41.6;fontColor=#8896a6;" vertex="1" parent="1">
+          <mxGeometry x="1227.2" y="1241.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="97" style="endArrow=none;strokeColor=#94a3b8;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2021.5" y="370.5" as="sourcePoint" />
+            <mxPoint x="2021.5" y="442.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="98" value="" style="rounded=1;fillColor=#f1eafd;strokeColor=#8861b8;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1768.0" y="442.0" width="520.0" height="1105.0" as="geometry" />
+        </mxCell>
+        <mxCell id="99" value="VLAN 40 · Sandbox" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=32.5;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1799.2" y="470.6" width="455.0" height="58.5" as="geometry" />
+        </mxCell>
+        <mxCell id="100" value="10.10.40.0/24&lt;br&gt;OPNsense: 10.10.40.1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1799.2" y="540.8000000000001" width="455.0" height="91.0" as="geometry" />
+        </mxCell>
+        <mxCell id="101" value="" style="rounded=1;fillColor=#f1eafd;strokeColor=#b0bcc9;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1799.2" y="695.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="102" value="+" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=41.6;fontColor=#8896a6;" vertex="1" parent="1">
+          <mxGeometry x="1799.2" y="695.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="103" value="" style="rounded=1;fillColor=#f1eafd;strokeColor=#b0bcc9;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1799.2" y="877.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="104" value="+" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=41.6;fontColor=#8896a6;" vertex="1" parent="1">
+          <mxGeometry x="1799.2" y="877.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="105" value="" style="rounded=1;fillColor=#f1eafd;strokeColor=#b0bcc9;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1799.2" y="1059.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="106" value="+" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=41.6;fontColor=#8896a6;" vertex="1" parent="1">
+          <mxGeometry x="1799.2" y="1059.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="107" value="" style="rounded=1;fillColor=#f1eafd;strokeColor=#b0bcc9;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1799.2" y="1241.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="108" value="+" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=41.6;fontColor=#8896a6;" vertex="1" parent="1">
+          <mxGeometry x="1799.2" y="1241.5" width="457.6" height="130.0" as="geometry" />
+        </mxCell>
+        <mxCell id="ap-icon" value="" style="rounded=1;fillColor=#e2e8f0;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="91.0" y="1059.5" width="91.0" height="62.400000000000006" as="geometry" />
+        </mxCell>
+        <mxCell id="ap-base" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="78.0" y="1134.9" as="sourcePoint" />
+            <mxPoint x="195.0" y="1134.9" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ap-label" value="OpenWrt Accesspoint&lt;br&gt;10.10.10.3" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="223.6" y="1054.3000000000002" width="351.0" height="117.0" as="geometry" />
+        </mxCell>
+        <mxCell id="switch-ap-link" style="endArrow=none;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="2080" y="174.2" as="sourcePoint" />
+            <Array as="points">
+              <mxPoint x="2315" y="174.2" />
+              <mxPoint x="2315" y="1585" />
+              <mxPoint x="30" y="1585" />
+              <mxPoint x="30" y="1090" />
+            </Array>
+            <mxPoint x="91" y="1090" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="switch-ap-caption" value="Access Point · mgmt-frihko · iot-frihko" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=27;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="600" y="1588" width="1200" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="wifi-box-mgmt" value="" style="rounded=1;fillColor=#e6f5fc;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="83.2" y="1420" width="457.6" height="96" as="geometry" />
+        </mxCell>
+        <mxCell id="wifi-label-mgmt" value="mgmt-frihko" style="text;html=1;align=center;verticalAlign=middle;fontSize=27;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="173.2" y="1420" width="355" height="96" as="geometry" />
+        </mxCell>
+        <mxCell id="wifi-mgmt-arc-0" style="endArrow=none;strokeColor=#334155;strokeWidth=3;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="122.76497115745558" y="1473.5649711574556" as="sourcePoint" />
+            <Array as="points">
+              <mxPoint x="123.98703541595575" y="1472.4451555807393" />
+              <mxPoint x="125.30204770933011" y="1471.4361111585092" />
+              <mxPoint x="126.69999999999997" y="1470.5455173280957" />
+              <mxPoint x="128.1702530269267" y="1469.7801520463036" />
+              <mxPoint x="129.7016172768123" y="1469.1458402050678" />
+              <mxPoint x="131.2824381430521" y="1468.6474093005077" />
+              <mxPoint x="132.9006846243283" y="1468.288652692768" />
+              <mxPoint x="134.5440408877945" y="1468.072300736257" />
+              <mxPoint x="136.2" y="1468.0" />
+              <mxPoint x="137.85595911220548" y="1468.072300736257" />
+              <mxPoint x="139.49931537567167" y="1468.288652692768" />
+              <mxPoint x="141.11756185694787" y="1468.6474093005077" />
+              <mxPoint x="142.6983827231877" y="1469.1458402050678" />
+              <mxPoint x="144.22974697307328" y="1469.7801520463036" />
+              <mxPoint x="145.7" y="1470.5455173280957" />
+              <mxPoint x="147.09795229066987" y="1471.4361111585092" />
+              <mxPoint x="148.41296458404423" y="1472.4451555807393" />
+            </Array>
+            <mxPoint x="149.6350288425444" y="1473.5649711574556" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="wifi-mgmt-arc-1" style="endArrow=none;strokeColor=#334155;strokeWidth=3;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="114.27968978321701" y="1465.079689783217" as="sourcePoint" />
+            <Array as="points">
+              <mxPoint x="116.27358409971727" y="1463.2526222633117" />
+              <mxPoint x="118.41913047311755" y="1461.6062866270413" />
+              <mxPoint x="120.69999999999997" y="1460.1532124826824" />
+              <mxPoint x="123.0988338860383" y="1458.9044586018638" />
+              <mxPoint x="125.59737555690427" y="1457.8695287556368" />
+              <mxPoint x="128.17660960182184" y="1457.056299385039" />
+              <mxPoint x="130.81690649232516" y="1456.4709596566215" />
+              <mxPoint x="133.49817197482258" y="1456.1179643591558" />
+              <mxPoint x="136.2" y="1456.0" />
+              <mxPoint x="138.9018280251774" y="1456.1179643591558" />
+              <mxPoint x="141.58309350767482" y="1456.4709596566215" />
+              <mxPoint x="144.2233903981781" y="1457.056299385039" />
+              <mxPoint x="146.80262444309574" y="1457.8695287556368" />
+              <mxPoint x="149.30116611396167" y="1458.9044586018638" />
+              <mxPoint x="151.7" y="1460.1532124826824" />
+              <mxPoint x="153.98086952688243" y="1461.6062866270413" />
+              <mxPoint x="156.1264159002827" y="1463.2526222633117" />
+            </Array>
+            <mxPoint x="158.12031021678297" y="1465.079689783217" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="wifi-mgmt-arc-2" style="endArrow=none;strokeColor=#334155;strokeWidth=3;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="105.79440840897844" y="1456.5944084089786" as="sourcePoint" />
+            <Array as="points">
+              <mxPoint x="108.56013278347879" y="1454.060088945884" />
+              <mxPoint x="111.536213236905" y="1451.7764620955734" />
+              <mxPoint x="114.69999999999997" y="1449.7609076372692" />
+              <mxPoint x="118.02741474514993" y="1448.028765157424" />
+              <mxPoint x="121.49313383699624" y="1446.593217306206" />
+              <mxPoint x="125.0707810605916" y="1445.46518946957" />
+              <mxPoint x="128.73312836032198" y="1444.653266620475" />
+              <mxPoint x="132.45230306185067" y="1444.163627982055" />
+              <mxPoint x="136.2" y="1444.0" />
+              <mxPoint x="139.94769693814928" y="1444.163627982055" />
+              <mxPoint x="143.66687163967796" y="1444.653266620475" />
+              <mxPoint x="147.32921893940835" y="1445.46518946957" />
+              <mxPoint x="150.90686616300377" y="1446.593217306206" />
+              <mxPoint x="154.37258525485007" y="1448.028765157424" />
+              <mxPoint x="157.7" y="1449.7609076372692" />
+              <mxPoint x="160.86378676309496" y="1451.7764620955734" />
+              <mxPoint x="163.83986721652118" y="1454.060088945884" />
+            </Array>
+            <mxPoint x="166.60559159102152" y="1456.5944084089786" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="wifi-dot-mgmt" style="ellipse;fillColor=#334155;strokeColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="132.2" y="1483" width="8" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="wifi-branch-mgmt" style="endArrow=classic;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="312.0" y="1585" as="sourcePoint" />
+            <mxPoint x="312.0" y="1516" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="wifi-box-iot" value="" style="rounded=1;fillColor=#fff4dc;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1227.2" y="1420" width="457.6" height="96" as="geometry" />
+        </mxCell>
+        <mxCell id="wifi-label-iot" value="iot-frihko" style="text;html=1;align=center;verticalAlign=middle;fontSize=27;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1317.2" y="1420" width="355" height="96" as="geometry" />
+        </mxCell>
+        <mxCell id="wifi-iot-arc-0" style="endArrow=none;strokeColor=#334155;strokeWidth=3;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1266.7649711574556" y="1473.5649711574556" as="sourcePoint" />
+            <Array as="points">
+              <mxPoint x="1267.9870354159557" y="1472.4451555807393" />
+              <mxPoint x="1269.30204770933" y="1471.4361111585092" />
+              <mxPoint x="1270.7" y="1470.5455173280957" />
+              <mxPoint x="1272.1702530269267" y="1469.7801520463036" />
+              <mxPoint x="1273.7016172768124" y="1469.1458402050678" />
+              <mxPoint x="1275.282438143052" y="1468.6474093005077" />
+              <mxPoint x="1276.9006846243283" y="1468.288652692768" />
+              <mxPoint x="1278.5440408877946" y="1468.072300736257" />
+              <mxPoint x="1280.2" y="1468.0" />
+              <mxPoint x="1281.8559591122055" y="1468.072300736257" />
+              <mxPoint x="1283.4993153756718" y="1468.288652692768" />
+              <mxPoint x="1285.117561856948" y="1468.6474093005077" />
+              <mxPoint x="1286.6983827231877" y="1469.1458402050678" />
+              <mxPoint x="1288.2297469730734" y="1469.7801520463036" />
+              <mxPoint x="1289.7" y="1470.5455173280957" />
+              <mxPoint x="1291.0979522906698" y="1471.4361111585092" />
+              <mxPoint x="1292.4129645840444" y="1472.4451555807393" />
+            </Array>
+            <mxPoint x="1293.6350288425444" y="1473.5649711574556" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="wifi-iot-arc-1" style="endArrow=none;strokeColor=#334155;strokeWidth=3;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1258.279689783217" y="1465.079689783217" as="sourcePoint" />
+            <Array as="points">
+              <mxPoint x="1260.2735840997173" y="1463.2526222633117" />
+              <mxPoint x="1262.4191304731175" y="1461.6062866270413" />
+              <mxPoint x="1264.7" y="1460.1532124826824" />
+              <mxPoint x="1267.0988338860384" y="1458.9044586018638" />
+              <mxPoint x="1269.5973755569044" y="1457.8695287556368" />
+              <mxPoint x="1272.1766096018218" y="1457.056299385039" />
+              <mxPoint x="1274.8169064923252" y="1456.4709596566215" />
+              <mxPoint x="1277.4981719748225" y="1456.1179643591558" />
+              <mxPoint x="1280.2" y="1456.0" />
+              <mxPoint x="1282.9018280251773" y="1456.1179643591558" />
+              <mxPoint x="1285.583093507675" y="1456.4709596566215" />
+              <mxPoint x="1288.2233903981783" y="1457.056299385039" />
+              <mxPoint x="1290.8026244430957" y="1457.8695287556368" />
+              <mxPoint x="1293.3011661139617" y="1458.9044586018638" />
+              <mxPoint x="1295.7" y="1460.1532124826824" />
+              <mxPoint x="1297.9808695268825" y="1461.6062866270413" />
+              <mxPoint x="1300.1264159002828" y="1463.2526222633117" />
+            </Array>
+            <mxPoint x="1302.120310216783" y="1465.079689783217" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="wifi-iot-arc-2" style="endArrow=none;strokeColor=#334155;strokeWidth=3;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1249.7944084089786" y="1456.5944084089786" as="sourcePoint" />
+            <Array as="points">
+              <mxPoint x="1252.5601327834788" y="1454.060088945884" />
+              <mxPoint x="1255.536213236905" y="1451.7764620955734" />
+              <mxPoint x="1258.7" y="1449.7609076372692" />
+              <mxPoint x="1262.02741474515" y="1448.028765157424" />
+              <mxPoint x="1265.4931338369963" y="1446.593217306206" />
+              <mxPoint x="1269.0707810605916" y="1445.46518946957" />
+              <mxPoint x="1272.733128360322" y="1444.653266620475" />
+              <mxPoint x="1276.4523030618507" y="1444.163627982055" />
+              <mxPoint x="1280.2" y="1444.0" />
+              <mxPoint x="1283.9476969381494" y="1444.163627982055" />
+              <mxPoint x="1287.666871639678" y="1444.653266620475" />
+              <mxPoint x="1291.3292189394085" y="1445.46518946957" />
+              <mxPoint x="1294.9068661630038" y="1446.593217306206" />
+              <mxPoint x="1298.37258525485" y="1448.028765157424" />
+              <mxPoint x="1301.7" y="1449.7609076372692" />
+              <mxPoint x="1304.863786763095" y="1451.7764620955734" />
+              <mxPoint x="1307.8398672165213" y="1454.060088945884" />
+            </Array>
+            <mxPoint x="1310.6055915910215" y="1456.5944084089786" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="wifi-dot-iot" style="ellipse;fillColor=#334155;strokeColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="1276.2" y="1483" width="8" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="wifi-branch-iot" style="endArrow=classic;strokeColor=#334155;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1456.0" y="1585" as="sourcePoint" />
+            <mxPoint x="1456.0" y="1516" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="ap-details" name="AP · Ports · WLAN">
+    <mxGraphModel page="1" pageWidth="2340" pageHeight="1638" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="BERYL AX · VLAN-AP / PORTPLAN" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#334155;fontColor=#000000;fontSize=36;spacing=16;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="30" width="2220" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="opn" value="OPNsense&lt;br&gt;Routing · Firewall · DHCP&lt;br&gt;Unbound :53 · Dnsmasq DNS :53053" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e2e8f0;strokeColor=#334155;fontColor=#000000;fontSize=28;spacing=16;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="160" width="640" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="sw" value="GS308E · 10.10.10.2&lt;br&gt;P1: OPNsense · VLAN-Trunk&lt;br&gt;P4: AP · VLAN 10/30 T · PVID 10" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e2e8f0;strokeColor=#334155;fontColor=#000000;fontSize=28;spacing=16;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="850" y="160" width="640" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="eth0" value="Beryl WAN-Port = eth0&lt;br&gt;VLAN-Uplink · kein WAN-Routing&lt;br&gt;OpenWrt 25.12.6" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e2e8f0;strokeColor=#334155;fontColor=#000000;fontSize=28;spacing=16;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1640" y="160" width="640" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="a" value="Trunk" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeWidth=2;fontSize=24;fontColor=#000000;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="opn" target="sw">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="b" value="P4 ↔ WAN" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeWidth=2;fontSize=24;fontColor=#000000;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="sw" target="eth0">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="mg" value="VLAN 10 · Management&lt;br&gt;eth0.10 ↔ br-mgmt ↔ radio1&lt;br&gt;mgmt: 10.10.10.3/24&lt;br&gt;Gateway: 10.10.10.1&lt;br&gt;SSID: Homelab-MGMT · 5 GHz&lt;br&gt;WPA2/WPA3 Mixed · DHCP: OPNsense" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e6f5fc;strokeColor=#334155;fontColor=#000000;fontSize=28;spacing=16;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="430" width="690" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="io" value="VLAN 30 · IoT&lt;br&gt;eth0.30 ↔ br-iot ↔ radio0&lt;br&gt;iot: Unmanaged · keine AP-IP&lt;br&gt;SSID: Homelab-IoT · 2,4 GHz&lt;br&gt;WPA2-PSK / AES · DHCP: OPNsense&lt;br&gt;Keine AP-Firewallzone zugeordnet" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#fff4dc;strokeColor=#334155;fontColor=#000000;fontSize=28;spacing=16;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="825" y="430" width="690" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="res" value="Separater Einrichtungszugang&lt;br&gt;LAN-Port = eth1 ↔ br-lan&lt;br&gt;lan: 192.168.1.1/24&lt;br&gt;Kein Mitglied von br-mgmt / br-iot&lt;br&gt;Direkter Laptop-Anschluss&lt;br&gt;Nicht mit dem Switch verbinden" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#f1f5f9;strokeColor=#334155;fontColor=#000000;fontSize=28;spacing=16;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1590" y="430" width="690" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="ports" value="SWITCH · BESTÄTIGTER PORTPLAN&lt;br&gt;P1: OPNsense · Trunk 10 / 20 / 30 / 40&lt;br&gt;P2: Proxmox · 10 U · 20/40 T · PVID 10&lt;br&gt;P4: Beryl eth0 · 10/30 T · PVID 10&lt;br&gt;P8: Admin-Laptop · 10 U · PVID 10&lt;br&gt;T = tagged · U = untagged&lt;br&gt;PVID: Zuordnung ungetaggter Eingangsframes" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#f1f5f9;strokeColor=#334155;fontColor=#000000;fontSize=28;spacing=16;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="850" width="1060" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="fw" value="FIREWALL · IPv4&lt;br&gt;AP mgmt: Input/Output accept · Forward reject&lt;br&gt;Kein Zonenforwarding lan ↔ mgmt&lt;br&gt;OPNsense IOT: TCP/UDP 53 → IOT address&lt;br&gt;OPNsense IOT: TCP 443 → !PRIVATE_IPV4&lt;br&gt;Sonst Standardsperre, sofern keine weitere Freigabe&lt;br&gt;Alias-Ausnahme ist kein vollständiger Sondernetzfilter" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#fff4dc;strokeColor=#334155;fontColor=#000000;fontSize=26;spacing=16;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1220" y="850" width="1060" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="test" value="GEPRÜFT&lt;br&gt;Admin-WLAN: DHCP + AP-Weboberfläche&lt;br&gt;IoT: DHCP · Gateway/DNS 10.10.30.1&lt;br&gt;HTTPS extern erfolgreich · Proxmox :8006 gesperrt&lt;br&gt;OpenWrt-Konfigurationsbackup gespeichert" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#e5f6ee;strokeColor=#334155;fontColor=#000000;fontSize=26;spacing=16;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1250" width="1060" height="260" as="geometry" />
+        </mxCell>
+        <mxCell id="open" value="OFFEN / NICHT BELEGT&lt;br&gt;IPv6-Isolation · weitere interne Zieltests&lt;br&gt;DNS-Pfad des Handys zu Unbound separat prüfen&lt;br&gt;Tailscale und Sandbox-WLAN noch nicht eingerichtet&lt;br&gt;Dienste aus Übersichtsseite: übernommener IP-Plan" style="rounded=1;html=1;whiteSpace=wrap;fillColor=#f1eafd;strokeColor=#334155;fontColor=#000000;fontSize=26;spacing=16;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1220" y="1250" width="1060" height="260" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
