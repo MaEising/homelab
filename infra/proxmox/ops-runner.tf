@@ -8,6 +8,13 @@ resource "proxmox_virtual_environment_vm" "ops_runner" {
   scsi_hardware = "virtio-scsi-pci"
   boot_order    = ["scsi0"]
 
+  agent {
+    enabled = true
+    wait_for_ip {
+      ipv4 = true
+    }
+  }
+
   operating_system { type = "l26" }
   cpu { cores = 2 }
   memory { dedicated = 4096 }
@@ -39,3 +46,11 @@ resource "proxmox_virtual_environment_vm" "ops_runner" {
   serial_device {}
   vga { type = "serial0" }
 }
+
+output "ops_runner_ipv4" {
+  value = [
+    for ip in flatten(proxmox_virtual_environment_vm.ops_runner.ipv4_addresses) :
+    ip if startswith(ip, "10.10.20.")
+  ]
+}
+

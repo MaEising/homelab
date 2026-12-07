@@ -1,0 +1,4 @@
+{
+  "proxmox":  { "base_url": "https://pve.schmeisinger.de:8006" },
+  "opnsense": { "base_url": "https://10.10.10.1" }
+}
