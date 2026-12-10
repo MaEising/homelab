@@ -6,4 +6,5 @@
 *.tfplan
 .env
 .env.*
+!.env.example
 crash*.log
