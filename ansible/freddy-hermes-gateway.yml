@@ -80,6 +80,16 @@
         enabled: true
         state: started
 
+    - name: Install Freddy's operator identity
+      ansible.builtin.copy:
+        src: files/freddy/SOUL.md
+        dest: /var/lib/hermes/.hermes/SOUL.md
+        owner: hermes
+        group: hermes
+        mode: '0600'
+        backup: true
+      tags: [identity]
+
   handlers:
     - name: Restart Hermes gateway
       ansible.builtin.systemd_service:
