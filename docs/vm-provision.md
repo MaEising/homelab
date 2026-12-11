@@ -1,25 +1,44 @@
 # Provision a Proxmox VM
 
+All commands run in `~/git/homelab/infra/proxmox`.
+
+## One-time setup
+
 ```bash
-cd ~/git/homelab/infra/proxmox
-cp -i templates/vm.tf.example "new-vm-name.tf"
+install -m 600 .env.example .env   # then fill in the values
 ```
 
-In the copy, replace the three `REQUIRED` values: resource label, guest nae and a free cluster-wide VM ID. Check the VLAN and sizing; uncomment optional blocks only as needed.
+If the OPNsense certificate does not cover `10.10.10.1`, set its DNS name as `opnsense.base_url` in `config/homelab.json`.
 
-Find out next free VM ID (on proxmox execute): `pvesh get /cluster/nextid`
+## New VM
+
+1. Copy the template and fill in the `REQUIRED` values. Next free VM ID: `pvesh get /cluster/nextid` on Proxmox.
+   ```bash
+   cp -i templates/vm.tf.example <vm-name>.tf
+   ```
+2. Apply, review the plan, and confirm with `yes`:
+   ```bash
+   set +x
+   BW_SESSION=$(bw unlock --raw) && export BW_SESSION && ./pve-tofu.sh apply
+   ```
+   The script reserves the DHCP lease of each new VM in OPNsense and prints its IPv4 address.
+
+## Exit code 3: reservation not confirmed
+
+The VM exists. Do not rerun apply. Fix the reported error, then run the printed retry command:
+
 ```bash
-set +x
-BW_SESSION=$(bw unlock --raw) && export BW_SESSION && ./pve-tofu apply
+./dhcp_post_hook.py proxmox_virtual_environment_vm.<label>
 ```
 
-If all finished VM Proviosioning via:
-`cd ~/git/homelab/infra/proxmox && ./pve-tofu.sh apply`
+Add `--dry-run` to see the address without writing to OPNsense.
 
-## Files in `infra/proxmox/`
+## Files
 
-- `templates/vm.tf.example` — copy source; not an active VM definition.
-- `<vm-name>.tf` — one managed VM. Keep this file after provisioning.
-- `provider.tf` — shared Proxmox provider configuration.
-- `versions.tf` / `.terraform.lock.hcl` — tool and provider constraints / selected provider version.
-- `pve-tofu` — script to run OpenTofu with credentials from the unlocked Bitwarden vault.
+- `templates/vm.tf.example` — VM template.
+- `<vm-name>.tf` — one managed VM.
+- `config/homelab.json` — endpoints and DHCP range per VLAN.
+- `.env.example` — template for `.env` (OPNsense API credentials).
+- `pve-tofu.sh` — runs OpenTofu with the Proxmox token from Bitwarden, then the DHCP reservation.
+- `dhcp_post_hook.py` — DHCP reservation in OPNsense Dnsmasq.
+- `provider.tf`, `versions.tf`, `.terraform.lock.hcl` — provider configuration and versions.

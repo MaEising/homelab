@@ -6,4 +6,6 @@
 *.tfplan
 .env
 .env.*
+!.env.example
 crash*.log
+__pycache__/

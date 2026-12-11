@@ -1,4 +1,9 @@
 {
   "proxmox":  { "base_url": "https://pve.schmeisinger.de:8006" },
-  "opnsense": { "base_url": "https://10.10.10.1" }
+  "opnsense": { "base_url": "https://10.10.10.1" },
+  "vlans": {
+    "10": { "name": "MGMT",    "dhcp_range": ["10.10.10.100", "10.10.10.200"] },
+    "20": { "name": "DIENSTE", "dhcp_range": ["10.10.20.100", "10.10.20.200"] },
+    "30": { "name": "IoT",     "dhcp_range": ["10.10.30.100", "10.10.30.200"] }
+  }
 }

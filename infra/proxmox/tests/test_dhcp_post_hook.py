@@ -1,0 +1,364 @@
+import contextlib
+import io
+import ipaddress
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import dhcp_post_hook as hook
+
+# Anonymized fixtures: documentation network and locally administered MACs only.
+OWN = '02:00:00:00:00:01'
+OTHER = '02:00:00:00:00:02'
+NET = ipaddress.IPv4Network('192.0.2.0/24')
+POOL = (ipaddress.IPv4Address('192.0.2.10'), ipaddress.IPv4Address('192.0.2.12'))
+SCOPE = hook.Scope(NET, 'opt1', {ipaddress.IPv4Address('192.0.2.1')}, POOL)
+VLANS = {20: POOL}
+VM = 'proxmox_virtual_environment_vm.fixture'
+
+
+def lease(ip='192.0.2.11', mac=OWN):
+    return dict(address=ip, hwaddr=mac, expire=0, if_name='opt1', client_id='*')
+
+
+def host(ip, mac):
+    return dict(ip=ip, hwaddr=mac, client_id='', ignore='0')
+
+
+def vm_values(nics=(('dhcp', 20, OWN),), started=True, vm_id=101):
+    return dict(vm_id=vm_id, started=started,
+                network_device=[dict(enabled=True, disconnected=False, vlan_id=vlan, mac_address=mac)
+                                for _, vlan, mac in nics],
+                initialization=[dict(ip_config=[dict(ipv4=[dict(address=addr)]) for addr, _, _ in nics])])
+
+
+class Router:
+    def __init__(self):
+        self.leases = [lease()]
+        self.hosts = []
+        self.writes = []
+        self.error = False
+        self.running = True
+        self.ranges = [dict(start_addr='192.0.2.10', end_addr='192.0.2.12', interface='opt1', mode='')]
+        self.ifaces = [dict(identifier='opt1', enabled=True, vlan_tag='20', ipv4=[dict(ipaddr='192.0.2.1/24')])]
+
+    def search(self, section):
+        if self.error:
+            raise hook.HookError('API unavailable')
+        return {'leases': self.leases, 'hosts': self.hosts, 'ranges': self.ranges}[section][:]
+
+    def interfaces(self):
+        if self.error:
+            raise hook.HookError('API unavailable')
+        return self.ifaces[:]
+
+    def add(self, mac, ip):
+        self.writes.append(('add', mac, str(ip)))
+        self.hosts.append(host(str(ip), mac))
+
+    def activate(self):
+        self.writes.append(('activate',))
+
+    def require_running(self):
+        if not self.running:
+            raise hook.HookError('Service not running')
+
+
+class AllocationTests(unittest.TestCase):
+    def setUp(self):
+        self.router = Router()
+
+    def reserve(self, dry_run=False):
+        return hook.reserve(self.router, SCOPE, OWN, dry_run)
+
+    def test_own_lease_is_reserved_and_repeat_changes_nothing(self):
+        self.assertEqual(self.reserve()[0], ipaddress.IPv4Address('192.0.2.11'))
+        first = self.router.writes[:]
+        self.assertEqual(first, [('add', OWN, '192.0.2.11'), ('activate',)])
+        self.assertEqual(self.reserve()[2], 'unchanged')
+        self.assertEqual(self.router.writes, first)
+
+    def test_conflict_uses_first_free_address_in_range(self):
+        self.router.hosts.append(host('192.0.2.11', OTHER))
+        self.router.leases.append(lease('192.0.2.10', OTHER))
+        ip, current, status = self.reserve()
+        self.assertEqual((str(ip), str(current), status), ('192.0.2.12', '192.0.2.11', 'reserved'))
+
+    def test_api_error_never_writes(self):
+        self.router.error = True
+        with self.assertRaises(hook.HookError):
+            self.reserve()
+        self.assertEqual(self.router.writes, [])
+
+    def test_stopped_service_never_writes(self):
+        self.router.running = False
+        with self.assertRaises(hook.HookError):
+            self.reserve()
+        self.assertEqual(self.router.writes, [])
+
+    def test_lease_racing_save_prevents_activation(self):
+        self.router.hosts.append(host('192.0.2.11', OTHER))
+        add = self.router.add
+        def racing_add(mac, ip):
+            add(mac, ip)
+            self.router.leases.append(lease(str(ip), OTHER))
+        with patch.object(self.router, 'add', side_effect=racing_add), self.assertRaises(hook.HookError):
+            self.reserve()
+        self.assertEqual(self.router.writes, [('add', OWN, '192.0.2.10')])
+
+    def test_service_stopping_during_save_prevents_activation(self):
+        add = self.router.add
+        def stop_after_add(mac, ip):
+            add(mac, ip)
+            self.router.running = False
+        with patch.object(self.router, 'add', side_effect=stop_after_add), self.assertRaises(hook.HookError):
+            self.reserve()
+        self.assertEqual(self.router.writes, [('add', OWN, '192.0.2.11')])
+
+    def test_client_id_rule_racing_save_prevents_activation(self):
+        self.router.leases[0]['client_id'] = '01:02:00:00:00:00:01'
+        add = self.router.add
+        def racing_add(mac, ip):
+            add(mac, ip)
+            self.router.hosts.append(dict(host('192.0.2.12', ''), client_id=self.router.leases[0]['client_id']))
+        with patch.object(self.router, 'add', side_effect=racing_add), self.assertRaises(hook.HookError):
+            self.reserve()
+        self.assertEqual(self.router.writes, [('add', OWN, '192.0.2.11')])
+
+    def test_dry_run_never_writes(self):
+        self.assertEqual(self.reserve(dry_run=True)[2], 'dry run, not reserved')
+        self.assertEqual(self.router.writes, [])
+
+    def test_lease_outside_range_does_not_trigger_fallback(self):
+        self.router.leases = [lease('192.0.2.99')]
+        with self.assertRaises(hook.HookError):
+            self.reserve()
+        self.assertEqual(self.router.writes, [])
+
+    def test_full_range_stops(self):
+        self.router.hosts = [host(f'192.0.2.{i}', OTHER) for i in (10, 11, 12)]
+        with self.assertRaises(hook.HookError):
+            self.reserve()
+        self.assertEqual(self.router.writes, [])
+
+    def test_recheck_observes_new_foreign_reservation(self):
+        read = self.router.search
+        reads = []
+        def search(section):
+            if section == 'hosts':
+                reads.append(section)
+                if len(reads) == 2:
+                    self.router.hosts.append(host('192.0.2.11', OTHER))
+            return read(section)
+        with patch.object(self.router, 'search', side_effect=search):
+            self.reserve()
+        self.assertEqual(self.router.writes[0], ('add', OWN, '192.0.2.10'))
+
+    @patch.object(hook.time, 'sleep')
+    def test_wait_is_bounded_and_no_lease_means_no_write(self, sleep):
+        self.router.leases = [lease('198.51.100.11'), lease(mac=OTHER)]
+        with self.assertRaises(hook.HookError):
+            self.reserve()
+        self.assertEqual(sleep.call_count, hook.LEASE_ATTEMPTS - 1)
+        self.assertEqual(self.router.writes, [])
+
+    @patch.object(hook.time, 'sleep')
+    def test_waits_for_lease_of_new_vm(self, sleep):
+        self.router.leases = []
+        def boot(_):
+            self.router.leases = [lease()]
+        sleep.side_effect = boot
+        self.assertEqual(str(self.reserve()[0]), '192.0.2.11')
+        self.assertEqual(sleep.call_count, 1)
+
+    def test_write_needs_readback(self):
+        with patch.object(self.router, 'add'), self.assertRaisesRegex(hook.HookError, 'readback'):
+            self.reserve()
+
+
+class ScopeTests(unittest.TestCase):
+    def setUp(self):
+        self.router = Router()
+
+    def test_vlan_range_maps_to_tagged_interface_and_dnsmasq_range(self):
+        self.assertEqual(hook.resolve_scope(self.router, 20, POOL), SCOPE)
+
+    def test_mismatches_stop(self):
+        cases = {
+            'wrong VLAN tag': lambda r: r.ifaces[0].update(vlan_tag='30'),
+            'two interfaces': lambda r: r.ifaces.append(dict(r.ifaces[0], identifier='opt2')),
+            'no interface': lambda r: r.ifaces[0].update(ipv4=[dict(ipaddr='198.51.100.1/24')]),
+            'Dnsmasq range differs': lambda r: r.ranges[0].update(end_addr='192.0.2.20'),
+            'range on other interface': lambda r: r.ranges[0].update(interface='opt2'),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                router = Router()
+                change(router)
+                with self.assertRaises(hook.HookError):
+                    hook.resolve_scope(router, 20, POOL)
+
+
+class TargetTests(unittest.TestCase):
+    def test_plan_selects_only_created_or_replaced_vms(self):
+        def change(address, actions):
+            return dict(address=address, mode='managed', type=hook.VM_TYPE,
+                        change=dict(actions=actions, after=vm_values()))
+        plan = {'resource_changes': [
+            change(VM, ['create']), change(VM + '_replaced', ['delete', 'create']),
+            change(VM + '_existing', ['update']), change(VM + '_unchanged', ['no-op']),
+            dict(change(VM + '_other', ['create']), type='null_resource'),
+        ]}
+        self.assertEqual(sorted(hook.planned_vms(plan)), [VM, VM + '_replaced'])
+
+    def test_only_dhcp_nics_with_their_mac_and_vlan(self):
+        values = vm_values((('10.0.0.5/24', 99, OTHER), ('dhcp', 20, OWN)))
+        self.assertEqual(hook.dhcp_targets(VM, values, VLANS), [hook.Target(VM, 101, 1, 20, OWN)])
+
+    def test_stopped_vm_has_no_targets(self):
+        self.assertEqual(hook.dhcp_targets(VM, vm_values(started=False), VLANS), [])
+
+    def test_dhcp_nic_on_unknown_vlan_stops(self):
+        with self.assertRaisesRegex(hook.HookError, 'VLAN 40'):
+            hook.dhcp_targets(VM, vm_values((('dhcp', 40, OWN),)), VLANS)
+
+    def test_config_has_the_homelab_ranges(self):
+        _, vlans = hook.load_config()
+        self.assertEqual({tag: tuple(map(str, pool)) for tag, pool in vlans.items()}, {
+            10: ('10.10.10.100', '10.10.10.200'),
+            20: ('10.10.20.100', '10.10.20.200'),
+            30: ('10.10.30.100', '10.10.30.200'),
+        })
+
+
+class RunTests(unittest.TestCase):
+    def run_hook(self, addresses, dry_run=False):
+        router = Router()
+        state: dict = {'format_version': '1.0', 'values': {'root_module': {'resources': [
+            dict(address=VM, mode='managed', type=hook.VM_TYPE, values=vm_values()),
+            dict(address=VM + '_other', mode='managed', type=hook.VM_TYPE, values=vm_values(vm_id=102)),
+        ]}}}
+        out, err = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as home, \
+                patch.dict(os.environ, HOME=home), \
+                patch.object(hook, 'tofu_json', return_value=state), \
+                patch.object(hook, 'load_config', return_value=('https://router.invalid', VLANS)), \
+                patch.object(hook, 'load_credentials', return_value={}), \
+                patch.object(hook, 'Router', return_value=router), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = hook.run(addresses, dry_run, retry_hint=True)
+        return status, out.getvalue(), err.getvalue(), router
+
+    def test_reserves_only_requested_vm_and_prints_ipv4(self):
+        status, out, _, router = self.run_hook([VM])
+        self.assertEqual(status, 0)
+        self.assertEqual(out, f'{VM} (VM 101, net0): 192.0.2.11 (reserved)\n')
+        self.assertEqual(router.writes, [('add', OWN, '192.0.2.11'), ('activate',)])
+
+    def test_failure_prints_retry_command(self):
+        with patch.object(hook, 'reserve', side_effect=hook.HookError('API unavailable')):
+            status, _, err, router = self.run_hook([VM])
+        self.assertEqual(status, 1)
+        self.assertIn(f'./dhcp_post_hook.py {VM}', err)
+        self.assertEqual(router.writes, [])
+
+    def test_unknown_address_stops(self):
+        with self.assertRaises(hook.HookError):
+            self.run_hook([VM + '_missing'])
+
+    def test_preflight_without_new_vms_needs_no_credentials(self):
+        with patch.object(hook, 'tofu_json', return_value={'format_version': '1.0', 'resource_changes': []}), \
+                patch.object(hook, 'load_credentials', side_effect=AssertionError):
+            hook.preflight('plan')
+
+
+class CredentialTests(unittest.TestCase):
+    def load(self, text, mode=0o600, environ=None):
+        with tempfile.TemporaryDirectory() as root:
+            path = pathlib.Path(root) / '.env'
+            if text is not None:
+                path.write_text(text)
+                path.chmod(mode)
+            clean = {k: v for k, v in os.environ.items() if k not in hook.ENV_KEYS}
+            with patch.object(hook, 'ROOT', pathlib.Path(root)), \
+                    patch.dict(os.environ, dict(clean, **(environ or {})), clear=True):
+                return hook.load_credentials()
+
+    def test_reads_filled_env_file(self):
+        values = self.load('# comment\nOPNSENSE_API_KEY=key\nOPNSENSE_API_SECRET=se=cret==\nOPNSENSE_CA_FILE=\n')
+        self.assertEqual((values['OPNSENSE_API_KEY'], values['OPNSENSE_API_SECRET']), ('key', 'se=cret=='))
+
+    def test_example_file_is_valid_but_must_be_filled_in(self):
+        example = (hook.ROOT / '.env.example').read_text()
+        with self.assertRaisesRegex(hook.HookError, 'Copy .env.example'):
+            self.load(example)
+
+    def test_rejected_env_files(self):
+        for name, text, mode in (('missing', None, 0o600), ('world-readable', 'OPNSENSE_API_KEY=k\n', 0o644),
+                                 ('unknown key', 'PATH=/tmp\n', 0o600)):
+            with self.subTest(name), self.assertRaises(hook.HookError):
+                self.load(text, mode)
+
+    def test_exported_variables_take_precedence(self):
+        values = self.load('OPNSENSE_API_KEY=file\nOPNSENSE_API_SECRET=file\n', environ={'OPNSENSE_API_KEY': 'env'})
+        self.assertEqual(values['OPNSENSE_API_KEY'], 'env')
+
+    @patch.object(hook.Router, 'request', return_value={'current': 1, 'total': 2, 'rowCount': 1, 'rows': [lease()]})
+    def test_truncated_search_is_not_accepted(self, _):
+        router = hook.Router.__new__(hook.Router)
+        with self.assertRaises(hook.HookError):
+            router.search('leases')
+
+
+class WrapperTests(unittest.TestCase):
+    def wrapper(self, *args, answer='yes\n', apply_status=0, preflight_status=0, hook_status=0, extra_env=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            log = root / 'trace'
+            log.write_text('')
+            stubs = {
+                'bw': "printf '%s\\n' 11111111-1111-1111-1111-111111111111",
+                'tofu': 'test -z "${OPNSENSE_API_KEY:-}" || exit 99\necho "tofu $1" >> "$TRACE"\n'
+                        'if [ "$1" = apply ]; then exit "$APPLY_STATUS"; fi',
+                'python3': 'test -z "${PROXMOX_VE_API_TOKEN:-}" || exit 98\necho "hook $2" >> "$TRACE"\n'
+                           'if [ "$2" = --preflight ]; then exit "$PREFLIGHT_STATUS"; fi\nexit "$HOOK_STATUS"',
+            }
+            for name, body in stubs.items():
+                (root / name).write_text('#!/bin/sh\n' + body + '\n')
+                (root / name).chmod(0o700)
+            env = {k: v for k, v in os.environ.items() if not k.startswith('TF_CLI_ARGS')}
+            env.update(PATH=f'{root}:{os.environ["PATH"]}', TRACE=str(log), BW_SESSION='test',
+                       OPNSENSE_API_KEY='fixture', APPLY_STATUS=str(apply_status),
+                       PREFLIGHT_STATUS=str(preflight_status), HOOK_STATUS=str(hook_status), **(extra_env or {}))
+            result = subprocess.run(['bash', str(hook.ROOT / 'pve-tofu.sh'), *args], input=answer,
+                                    env=env, capture_output=True, text=True)
+            return result.returncode, log.read_text().splitlines(), result.stderr
+
+    def test_plan_never_runs_hook(self):
+        self.assertEqual(self.wrapper('plan')[:2], (0, ['tofu plan']))
+
+    def test_apply_reserves_after_successful_apply(self):
+        self.assertEqual(self.wrapper('apply')[:2],
+                         (0, ['tofu plan', 'hook --preflight', 'tofu apply', 'hook --plan']))
+
+    def test_gates(self):
+        planned = ['tofu plan', 'hook --preflight']
+        self.assertEqual(self.wrapper('apply', answer='no\n')[:2], (1, planned))
+        self.assertEqual(self.wrapper('apply', preflight_status=1)[:2], (1, planned))
+        self.assertEqual(self.wrapper('apply', apply_status=7)[:2], (7, planned + ['tofu apply']))
+
+    def test_hook_failure_after_apply_is_exit_3(self):
+        status, trace, err = self.wrapper('apply', hook_status=1)
+        self.assertEqual((status, len(trace)), (3, 4))
+        self.assertIn('VM provisioned, DHCP reservation not confirmed', err)
+
+    def test_cli_args_and_extra_arguments_are_rejected(self):
+        for var in ('TF_CLI_ARGS', 'TF_CLI_ARGS_plan', 'TF_CLI_ARGS_apply'):
+            with self.subTest(var):
+                self.assertEqual(self.wrapper('apply', extra_env={var: '-help'})[:2], (2, []))
+        self.assertEqual(self.wrapper('apply', 'extra')[:2], (2, []))
