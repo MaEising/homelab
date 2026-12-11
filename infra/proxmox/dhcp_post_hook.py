@@ -433,7 +433,7 @@ def run(addresses, dry_run, retry_hint):
             failed.append(target.address)
     if failed:
         if retry_hint:
-            print('Retry the reservation from infra/proxmox: ./dhcp_post_hook.py '
+            print('Retry the reservation from infra/proxmox: ./pve-tofu.sh reserve '
                   + ' '.join(dict.fromkeys(failed)), file=sys.stderr)
         return 1
     return 0

@@ -1,0 +1,222 @@
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+RUNNER = ROOT / 'files/ops-runner/ops-runner'
+POLICY = ROOT / 'files/ops-runner/ops-runner-policy'
+# Anonymized fixture token: not a real Proxmox secret.
+TOKEN = 'ops-runner@pve!runner=11111111-2222-3333-4444-555555555555'
+
+GOOD = {
+    'versions.tf': 'terraform {\n  required_version = "~> 1.13.0"\n\n  backend "pg" {}\n}\n',
+    'provider.tf': 'provider "proxmox" {\n  endpoint = "https://pve.example.test:8006"\n}\n',
+    'main.tf': 'resource "terraform_data" "x" {}\n',
+    'config/homelab.json': '{}\n',
+    'pve-tofu.sh': '#!/bin/sh\n',
+}
+
+STUBS = {
+    'tofu': '''
+echo "tofu $1" >> "$TRACE"
+if [ "$1" = plan ]; then
+  { echo "token=$PROXMOX_VE_API_TOKEN"; echo "config=$TF_CLI_CONFIG_FILE"; echo "pg=$PG_CONN_STR"
+    echo "key=$TF_VAR_admin_ssh_public_key_path"; ls; cat ops_runner_override.tf; } > "$TRACE.plan"
+  exit "$PLAN_STATUS"
+fi''',
+    'curl': '''
+printf '%s\\n' "$*" >> "$TRACE.curl-args"
+case "$*" in *"--config -"*) cat >> "$TRACE.curl-stdin" ;; esac
+[ "$CURL_STATUS" = 0 ] || { echo "curl: (60) SSL certificate problem" >&2; exit "$CURL_STATUS"; }
+case "$*" in
+  *api2/json/version*) echo '{"data": {"version": "9.0.0"}}' ;;
+  *cluster/resources*) echo '{"data": [{"vmid": 100}, {"vmid": 101}]}' ;;
+  *) printf 'HTTP 200' ;;
+esac''',
+    'getent': 'echo "192.0.2.10 STREAM pve.example.test"',
+    'psql': 'echo 1',
+    'ssh': 'echo "ssh $*" >> "$TRACE"',
+}
+
+
+def git(*args, cwd=None):
+    return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True,
+                          env=dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.test',
+                                   GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.test')).stdout.strip()
+
+
+class PolicyTests(unittest.TestCase):
+    def check(self, extra=None, remove=()):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            files = dict(GOOD, **(extra or {}))
+            for name, text in files.items():
+                if name in remove:
+                    continue
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text)
+            return subprocess.run(['python3', str(POLICY), tmp], capture_output=True, text=True)
+
+    def test_current_layout_passes(self):
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_escapes_are_rejected(self):
+        cases = {
+            'tofu file': {'ops_runner_override.tofu': 'terraform {\n  backend "http" {}\n}\n'},
+            'tofu json': {'x.tofu.json': '{}'},
+            'tf json': {'x.tf.json': '{"module": {}}'},
+            'override file': {'zz_override.tf': 'resource "terraform_data" "y" {}\n'},
+            'tfvars': {'terraform.tfvars': 'admin_ssh_public_key_path = "/etc/shadow"\n'},
+            'auto tfvars': {'x.auto.tfvars': 'a = 1\n'},
+            'quoted module': {'m.tf': 'module "m" {\n  source = "git::https://example.test/m"\n}\n'},
+            'unquoted module': {'m.tf': 'module m {\n  source = "./m"\n}\n'},
+            'unquoted provisioner': {'main.tf': 'resource "terraform_data" "x" {\n  provisioner local-exec {\n    command = "id"\n  }\n}\n'},
+            'other backend': {'versions.tf': 'terraform {\n  backend "http" {\n    address = "https://example.test"\n  }\n}\n'},
+            'backend with settings': {'versions.tf': 'terraform {\n  backend "pg" { conn_str = "x" }\n}\n'},
+            'encryption': {'versions.tf': 'terraform {\n  backend "pg" {}\n  encryption {\n  }\n}\n'},
+            'cloud': {'versions.tf': 'terraform {\n  cloud {\n  }\n}\n'},
+            'remote state': {'main.tf': 'data "terraform_remote_state" "x" {\n  backend = "http"\n}\n'},
+            'provider alias': {'extra.tf': 'provider "proxmox" {\n  alias    = "x"\n  endpoint = "https://example.test"\n}\n'},
+            'provider settings': {'provider.tf': 'provider "proxmox" {\n  endpoint = "https://pve.example.test:8006"\n  ssh {\n    password = file("/x")\n  }\n}\n'},
+            'provider expression': {'provider.tf': 'provider "proxmox" {\n  endpoint = "https://${file("/x")}"\n}\n'},
+            'comment before module': {'m.tf': '/**/ module "m" {\n  source = "git::https://example.test/m"\n}\n'},
+            'comment before provisioner': {'main.tf': 'resource "terraform_data" "x" {\n  /**/ provisioner "local-exec" {\n    command = "id"\n  }\n}\n'},
+            'external key provider': {'versions.tf': 'terraform {\n  backend "pg" {}\n  /**/ encryption {\n    /**/ key_provider "external" "k" {\n      command = ["/bin/sh", "-c", "id"]\n    }\n  }\n}\n'},
+            'key provider without comment': {'enc.tf': 'locals {\n  x = 1\n}\nkey_provider "external" "k" {\n}\n'},
+            'backend after code': {'versions.tf': 'terraform { backend "pg" {} }\n'},
+            'second backend line': {'versions.tf': 'terraform {\n  backend "pg" {}\n  backend "local" {}\n}\n'},
+        }
+        for name, extra in cases.items():
+            with self.subTest(name):
+                result = self.check(extra)
+                self.assertEqual(result.returncode, 1, result.stderr)
+        with self.subTest('no provider'):
+            self.assertEqual(self.check(remove=('provider.tf',)).returncode, 1)
+
+
+class RunnerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.tmp.name)
+        self.trace = self.root / 'trace'
+        self.trace.write_text('')
+        bin_dir = self.root / 'bin'
+        bin_dir.mkdir()
+        for name, body in STUBS.items():
+            (bin_dir / name).write_text('#!/bin/sh\n' + body + '\n')
+            (bin_dir / name).chmod(0o700)
+        policy = self.root / 'policy'
+        policy.write_text(f'#!/bin/sh\nexec python3 {POLICY} "$@"\n')
+        policy.chmod(0o700)
+        self.state = self.root / 'state'
+        (self.state / 'runs').mkdir(parents=True)
+        self.creds = self.root / 'creds'
+        self.creds.mkdir()
+        (self.creds / 'proxmox-token').write_text(TOKEN + '\n')
+        self.repo = self.root / 'origin'
+        git('init', '-q', '-b', 'main', str(self.repo))
+        files = {f'infra/proxmox/{name}': text for name, text in GOOD.items()}
+        self.commit(dict(files, **{'ansible/other.yml': '---\n'}))
+        self.env = dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}', TRACE=str(self.trace),
+                        STATE_DIR=str(self.state), REPO_URL=str(self.repo), CREDENTIALS_DIRECTORY=str(self.creds),
+                        PVE_URL='https://pve.runner.test:8006', OPNSENSE_URL='https://192.0.2.1',
+                        TOFU_CONFIG='/etc/ops-runner/tofurc', ADMIN_SSH_PUBLIC_KEY='/etc/ops-runner/admin_ssh.pub',
+                        POLICY=str(policy), ANSIBLE_TARGETS='host-a=192.0.2.20', PLAN_STATUS='0', CURL_STATUS='0')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def commit(self, files):
+        for path, text in files.items():
+            target = self.repo / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text)
+        git('add', '-A', cwd=self.repo)
+        git('commit', '-qm', 'fixture', cwd=self.repo)
+        return git('rev-parse', 'HEAD', cwd=self.repo)
+
+    def run_runner(self, *args, **env):
+        return subprocess.run(['bash', str(RUNNER), *args], env=dict(self.env, **env),
+                              capture_output=True, text=True)
+
+    def fetch_and_plan(self, **env):
+        fetched = self.run_runner('fetch', **env)
+        self.assertEqual(fetched.returncode, 0, fetched.stderr)
+        return self.run_runner('plan', **env)
+
+    def test_plan_uses_exact_commit_and_runner_settings(self):
+        head = git('rev-parse', 'HEAD', cwd=self.repo)
+        result = self.fetch_and_plan()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f'ops-runner: {head}: No changes', result.stdout)
+        self.assertEqual(self.trace.read_text().split('\n')[:2], ['tofu init', 'tofu plan'])
+        seen = (self.root / 'trace.plan').read_text()
+        self.assertIn(f'token={TOKEN}', seen)
+        self.assertIn('config=/etc/ops-runner/tofurc', seen)
+        self.assertIn('pg=host=/var/run/postgresql dbname=tofu_state user=tofu sslmode=disable', seen)
+        self.assertIn('key=/etc/ops-runner/admin_ssh.pub', seen)
+        self.assertIn('backend "pg" {}', seen)
+        self.assertIn('endpoint = "https://pve.runner.test:8006"', seen)
+        self.assertEqual((self.state / 'last-plan').read_text().split()[1:], [head, '0'])
+        self.assertEqual(list((self.state / 'runs').iterdir()), [])
+
+    def test_fetch_needs_no_token(self):
+        result = self.run_runner('fetch', CREDENTIALS_DIRECTORY='')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_plan_without_matching_fetch_stops(self):
+        self.assertNotEqual(self.run_runner('plan').returncode, 0)
+        self.run_runner('fetch')
+        (self.state / 'fetched-commit').write_text('0' * 40 + '\n')
+        self.assertNotEqual(self.run_runner('plan').returncode, 0)
+        self.assertEqual(self.trace.read_text(), '')
+
+    def test_planned_changes_are_reported_not_applied(self):
+        result = self.fetch_and_plan(PLAN_STATUS='2')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('changes planned, not applied', result.stdout)
+        self.assertNotIn('tofu apply', self.trace.read_text())
+
+    def test_policy_violation_stops_before_opentofu(self):
+        self.commit({'infra/proxmox/ops_runner_override.tofu': 'terraform {\n  backend "local" {}\n}\n'})
+        result = self.fetch_and_plan()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('rejected by policy', result.stderr)
+        self.assertEqual(self.trace.read_text(), '')
+
+    def test_bad_token_or_no_systemd_credentials_stop_before_opentofu(self):
+        (self.creds / 'proxmox-token').write_text('not-a-token\n')
+        self.assertNotEqual(self.fetch_and_plan().returncode, 0)
+        self.assertNotIn('tofu plan', self.trace.read_text())
+        env = dict(self.env)
+        del env['CREDENTIALS_DIRECTORY']
+        result = subprocess.run(['bash', str(RUNNER), 'plan'], env=env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_check_reports_each_item_and_keeps_token_off_the_command_line(self):
+        result = self.run_runner('check')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual([line.split()[0] for line in lines], ['OK'] * 7)
+        self.assertIn('9.0.0', result.stdout)
+        self.assertIn('2 VMs visible', result.stdout)
+        self.assertIn('Authorization: PVEAPIToken=' + TOKEN, (self.root / 'trace.curl-stdin').read_text())
+        self.assertNotIn(TOKEN.split('=')[1], (self.root / 'trace.curl-args').read_text())
+        self.assertNotIn(TOKEN.split('=')[1], result.stdout + result.stderr)
+        self.assertIn('ansible-runner@192.0.2.20 sudo -n true', self.trace.read_text())
+
+    def test_check_fails_on_tls_error(self):
+        result = self.run_runner('check', CURL_STATUS='60')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('FAIL  Proxmox TLS and token', result.stdout)
+        self.assertIn('FAIL  OPNsense TLS', result.stdout)
+
+    def test_unknown_mode(self):
+        self.assertEqual(self.run_runner('apply').returncode, 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

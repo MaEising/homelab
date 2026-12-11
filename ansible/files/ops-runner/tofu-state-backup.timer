@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily dump of the shared OpenTofu state database
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,7 @@
+[Unit]
+Description=Dump the shared OpenTofu state database
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/ops-runner/tofu-state-backup
