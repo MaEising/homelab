@@ -264,7 +264,7 @@ class RunTests(unittest.TestCase):
         with patch.object(hook, 'reserve', side_effect=hook.HookError('API unavailable')):
             status, _, err, router = self.run_hook([VM])
         self.assertEqual(status, 1)
-        self.assertIn(f'./dhcp_post_hook.py {VM}', err)
+        self.assertIn(f'./pve-tofu.sh reserve {VM}', err)
         self.assertEqual(router.writes, [])
 
     def test_unknown_address_stops(self):
@@ -316,17 +316,30 @@ class CredentialTests(unittest.TestCase):
 
 
 class WrapperTests(unittest.TestCase):
-    def wrapper(self, *args, answer='yes\n', apply_status=0, preflight_status=0, hook_status=0, extra_env=None):
+    def wrapper(self, *args, answer='yes\n', apply_status=0, preflight_status=0, hook_status=0,
+                tunnel_status=0, extra_env=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             log = root / 'trace'
             log.write_text('')
+            real_python = sys.executable
             stubs = {
                 'bw': "printf '%s\\n' 11111111-1111-1111-1111-111111111111",
-                'tofu': 'test -z "${OPNSENSE_API_KEY:-}" || exit 99\necho "tofu $1" >> "$TRACE"\n'
+                'tofu': 'test -z "${OPNSENSE_API_KEY:-}" || exit 99\n'
+                        'case "$PG_CONN_STR" in "host=/"*" dbname=tofu_state user=tofu sslmode=disable") ;; *) exit 97;; esac\n'
+                        'echo "tofu $1" >> "$TRACE"\n'
                         'if [ "$1" = apply ]; then exit "$APPLY_STATUS"; fi',
-                'python3': 'test -z "${PROXMOX_VE_API_TOKEN:-}" || exit 98\necho "hook $2" >> "$TRACE"\n'
+                'python3': f'if [ "$1" = -c ]; then exec {real_python} "$@"; fi\n'
+                           'test -z "${PROXMOX_VE_API_TOKEN:-}" || exit 98\necho "hook $2" >> "$TRACE"\n'
                            'if [ "$2" = --preflight ]; then exit "$PREFLIGHT_STATUS"; fi\nexit "$HOOK_STATUS"',
+                # Tunnel start: record the target and create the control socket path as a marker.
+                'ssh': 'case "$*" in\n'
+                       '  *"-O exit"*) echo "ssh close" >> "$TRACE" ;;\n'
+                       '  *) [ "$TUNNEL_STATUS" = 0 ] || exit "$TUNNEL_STATUS"\n'
+                       '     for last; do :; done; echo "ssh tunnel $last" >> "$TRACE"\n'
+                       '     ctl=$(printf "%s\\n" "$@" | grep "ssh.ctl$")\n'
+                       '     python3 -c "import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])" "$ctl" ;;\n'
+                       'esac',
             }
             for name, body in stubs.items():
                 (root / name).write_text('#!/bin/sh\n' + body + '\n')
@@ -334,31 +347,48 @@ class WrapperTests(unittest.TestCase):
             env = {k: v for k, v in os.environ.items() if not k.startswith('TF_CLI_ARGS')}
             env.update(PATH=f'{root}:{os.environ["PATH"]}', TRACE=str(log), BW_SESSION='test',
                        OPNSENSE_API_KEY='fixture', APPLY_STATUS=str(apply_status),
-                       PREFLIGHT_STATUS=str(preflight_status), HOOK_STATUS=str(hook_status), **(extra_env or {}))
+                       PREFLIGHT_STATUS=str(preflight_status), HOOK_STATUS=str(hook_status),
+                       TUNNEL_STATUS=str(tunnel_status))
+            env.update(extra_env or {})
             result = subprocess.run(['bash', str(hook.ROOT / 'pve-tofu.sh'), *args], input=answer,
                                     env=env, capture_output=True, text=True)
             return result.returncode, log.read_text().splitlines(), result.stderr
 
+    OPEN = ['ssh tunnel matthis@10.10.20.170']
+    CLOSE = ['ssh close']
+
     def test_plan_never_runs_hook(self):
-        self.assertEqual(self.wrapper('plan')[:2], (0, ['tofu plan']))
+        self.assertEqual(self.wrapper('plan')[:2], (0, self.OPEN + ['tofu plan'] + self.CLOSE))
 
     def test_apply_reserves_after_successful_apply(self):
         self.assertEqual(self.wrapper('apply')[:2],
-                         (0, ['tofu plan', 'hook --preflight', 'tofu apply', 'hook --plan']))
+                         (0, self.OPEN + ['tofu plan', 'hook --preflight', 'tofu apply', 'hook --plan'] + self.CLOSE))
 
     def test_gates(self):
-        planned = ['tofu plan', 'hook --preflight']
-        self.assertEqual(self.wrapper('apply', answer='no\n')[:2], (1, planned))
-        self.assertEqual(self.wrapper('apply', preflight_status=1)[:2], (1, planned))
-        self.assertEqual(self.wrapper('apply', apply_status=7)[:2], (7, planned + ['tofu apply']))
+        planned = self.OPEN + ['tofu plan', 'hook --preflight']
+        self.assertEqual(self.wrapper('apply', answer='no\n')[:2], (1, planned + self.CLOSE))
+        self.assertEqual(self.wrapper('apply', preflight_status=1)[:2], (1, planned + self.CLOSE))
+        self.assertEqual(self.wrapper('apply', apply_status=7)[:2], (7, planned + ['tofu apply'] + self.CLOSE))
 
     def test_hook_failure_after_apply_is_exit_3(self):
         status, trace, err = self.wrapper('apply', hook_status=1)
-        self.assertEqual((status, len(trace)), (3, 4))
+        self.assertEqual((status, trace[-2:]), (3, ['hook --plan'] + self.CLOSE))
         self.assertIn('VM provisioned, DHCP reservation not confirmed', err)
 
+    def test_init_and_reserve_need_no_proxmox_token(self):
+        self.assertEqual(self.wrapper('init', extra_env={'BW_SESSION': ''})[:2],
+                         (0, self.OPEN + ['tofu init'] + self.CLOSE))
+        self.assertEqual(self.wrapper('reserve', VM, extra_env={'BW_SESSION': ''})[:2],
+                         (0, self.OPEN + [f'hook {VM}'] + self.CLOSE))
+
+    def test_no_tunnel_means_no_opentofu(self):
+        status, trace, _ = self.wrapper('plan', tunnel_status=255)
+        self.assertEqual((status, trace), (255, []))
+
     def test_cli_args_and_extra_arguments_are_rejected(self):
-        for var in ('TF_CLI_ARGS', 'TF_CLI_ARGS_plan', 'TF_CLI_ARGS_apply'):
+        for var in ('TF_CLI_ARGS', 'TF_CLI_ARGS_plan', 'TF_CLI_ARGS_apply', 'TF_CLI_ARGS_init'):
             with self.subTest(var):
                 self.assertEqual(self.wrapper('apply', extra_env={var: '-help'})[:2], (2, []))
-        self.assertEqual(self.wrapper('apply', 'extra')[:2], (2, []))
+        for args in (('apply', 'extra'), ('init', 'extra'), ('reserve',), ('destroy',)):
+            with self.subTest(args):
+                self.assertEqual(self.wrapper(*args)[:2], (2, []))

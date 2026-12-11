@@ -1,0 +1,73 @@
+---
+# Gives ops-runner its own sudo-capable Ansible account on the runner_managed hosts.
+- name: Read the runner's Ansible public key
+  hosts: ops-runner
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Read the key
+      ansible.builtin.slurp:
+        src: /var/lib/ops-runner/.ssh/ansible.pub
+      register: runner_ansible_key
+
+- name: Create the runner's Ansible account
+  hosts: runner_managed
+  gather_facts: false
+  become: true
+  vars:
+    runner_ip: "{{ hostvars['ops-runner'].ansible_host }}"
+    runner_key: "{{ hostvars['ops-runner'].runner_ansible_key.content | b64decode | trim }}"
+  tasks:
+    - name: Create the account without a password
+      ansible.builtin.user:
+        name: ansible-runner
+        shell: /bin/bash
+        password_lock: true
+
+    - name: Create the SSH directory
+      ansible.builtin.file:
+        path: /home/ansible-runner/.ssh
+        state: directory
+        owner: ansible-runner
+        group: ansible-runner
+        mode: '0700'
+
+    - name: Allow only the runner's key from the runner's address
+      ansible.builtin.copy:
+        dest: /home/ansible-runner/.ssh/authorized_keys
+        owner: ansible-runner
+        group: ansible-runner
+        mode: '0600'
+        content: |
+          from="{{ runner_ip }}",no-agent-forwarding,no-port-forwarding,no-X11-forwarding {{ runner_key }}
+
+    - name: Allow privilege escalation for Ansible
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/ansible-runner
+        owner: root
+        group: root
+        mode: '0440'
+        content: |
+          ansible-runner ALL=(ALL) NOPASSWD: ALL
+        validate: /usr/sbin/visudo -cf %s
+
+    - name: Read the host's SSH key
+      ansible.builtin.slurp:
+        src: /etc/ssh/ssh_host_ed25519_key.pub
+      register: host_key
+
+- name: Pin the managed hosts' SSH keys on the runner
+  hosts: ops-runner
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Add the host keys
+      ansible.builtin.lineinfile:
+        path: /var/lib/ops-runner/.ssh/known_hosts
+        regexp: '^{{ hostvars[item].ansible_host | regex_escape }} '
+        line: "{{ hostvars[item].ansible_host }} {{ (hostvars[item].host_key.content | b64decode).split()[:2] | join(' ') }}"
+        create: true
+        owner: opsrunner
+        group: opsrunner
+        mode: '0600'
+      loop: "{{ groups['runner_managed'] }}"
