@@ -1,0 +1,5 @@
+# Rename to the inventory name of the VM, e.g. host_vars/quizdon-vm.yml.
+# Create the value with:
+#   ansible-vault encrypt_string --name quiz_don_tunnel_token '<token>'
+# and paste the output here instead of the placeholder below. Never commit the token in plain text.
+quiz_don_tunnel_token: <vault-encrypted token>
