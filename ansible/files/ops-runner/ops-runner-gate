@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Decide which planned changes ops-runner may apply on its own.
+
+  ops-runner-gate classify PLAN_JSON   print the change summary as JSON;
+                                       exit 0 = apply, 3 = needs approval
+  ops-runner-gate approved COMMIT SUMMARY_JSON
+                                       exit 0 if root approved exactly this summary
+  ops-runner-gate approve COMMIT       (root) show a held summary and approve it
+  ops-runner-gate retry COMMIT         (root) retry a failed deploy or DHCP reservation
+
+The merge to main approves creating and changing Proxmox VMs whose NICs sit on
+the allowed bridge and VLANs. Every other action or resource type, other
+networks (management VLAN, untagged, trunks), and the runner's own VM still
+need `approve` on the runner.
+"""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+AUTO_TYPE = 'proxmox_virtual_environment_vm'
+STATE_DIR = Path(os.environ.get('STATE_DIR', '/var/lib/ops-runner'))
+APPROVALS = Path(os.environ.get('APPROVALS_DIR', '/etc/ops-runner/approvals'))
+COMMIT = re.compile(r'[0-9a-f]{40}')
+HELD = 3
+
+
+def nics(values):
+    if not isinstance(values, dict):
+        return []
+    devices = values.get('network_device')
+    return devices if isinstance(devices, list) else []
+
+
+def has_true(value):
+    if isinstance(value, dict):
+        return any(has_true(v) for v in value.values())
+    if isinstance(value, list):
+        return any(has_true(v) for v in value)
+    return value is True
+
+
+def reasons(change, runner_vm_id, bridge, vlans):
+    actions = change['change']['actions']
+    found = []
+    if change['type'] != AUTO_TYPE:
+        found.append(f'resource type {change["type"]}')
+    if actions not in (['create'], ['update']):
+        found.append('replace' if 'delete' in actions and 'create' in actions else '/'.join(actions))
+    before, after = change['change'].get('before'), change['change'].get('after')
+    for values in (before, after):
+        if isinstance(values, dict) and values.get('vm_id') == runner_vm_id:
+            found.append("the runner's own VM")
+            break
+    unknown = change['change'].get('after_unknown') or {}
+    if isinstance(unknown, dict) and has_true(unknown.get('network_device')):
+        found.append('network settings unknown until apply')
+    if change.get('importing') or change.get('previous_address'):
+        found.append('import or move')
+    # Allowlist: untagged traffic on the Proxmox port is the management VLAN,
+    # and trunks would add tagged VLANs on top of vlan_id.
+    for values in (before, after):
+        for index, nic in enumerate(nics(values)):
+            if not isinstance(nic, dict) or nic.get('bridge') != bridge or nic.get('vlan_id') not in vlans:
+                found.append(f'net{index} outside {bridge} VLANs {",".join(map(str, sorted(vlans)))}')
+            elif nic.get('trunks') not in (None, '', []):
+                found.append(f'net{index} has trunks')
+    return sorted(set(found))
+
+
+def classify(plan, runner_vm_id, bridge, vlans):
+    if str(plan.get('format_version', '')).split('.')[0] != '1':
+        raise ValueError('unsupported plan format')
+    changes = []
+    for change in plan.get('resource_changes', []):
+        actions = change['change']['actions']
+        if change.get('mode') != 'managed' or actions == ['read']:
+            continue
+        if actions == ['no-op'] and not (change.get('importing') or change.get('previous_address')):
+            continue
+        changes.append({'address': change['address'], 'actions': actions,
+                        'hold': reasons(change, runner_vm_id, bridge, vlans)})
+    for name, output in sorted((plan.get('output_changes') or {}).items()):
+        if output['actions'] != ['no-op']:
+            changes.append({'address': f'output.{name}', 'actions': output['actions'], 'hold': ['output']})
+    changes.sort(key=lambda c: c['address'])
+    return {'changes': changes, 'held': any(c['hold'] for c in changes)}
+
+
+def digest(summary):
+    return hashlib.sha256(json.dumps(summary['changes'], sort_keys=True).encode()).hexdigest()
+
+
+def printable(text):
+    # Summaries come from commit content; never send control characters to a terminal.
+    return ''.join(ch if ch.isprintable() else '?' for ch in str(text))
+
+
+def show(summary):
+    for change in summary['changes']:
+        hold = '; '.join(change['hold'])
+        print(f'  {printable(",".join(change["actions"])):<14} {printable(change["address"])}'
+              + (f'  <- needs approval: {printable(hold)}' if hold else ''))
+
+
+def approve(commit):
+    if os.geteuid() != 0:
+        raise SystemExit('approve: run with sudo')
+    held = STATE_DIR / 'held' / f'{commit}.json'
+    summary = json.loads(held.read_text())
+    print(f'Commit {commit} plans:')
+    show(summary)
+    if input('Apply exactly these changes? Type "approve": ').strip() != 'approve':
+        raise SystemExit('Not approved.')
+    APPROVALS.mkdir(mode=0o750, exist_ok=True)
+    target = APPROVALS / commit
+    target.write_text(digest(summary) + '\n')
+    target.chmod(0o640)
+    os.chown(target, 0, APPROVALS.stat().st_gid)
+    start('ops-runner-deploy.service')
+
+
+def start(unit):
+    subprocess.run(['systemctl', 'start', '--no-block', unit], check=True)
+    print(f'{unit} started (or queued behind a running job). Follow it with:\n'
+          '  journalctl -fu ops-runner-deploy.service -u ops-runner-reserve.service')
+
+
+def retry(commit):
+    if os.geteuid() != 0:
+        raise SystemExit('retry: run with sudo')
+    failed_job = STATE_DIR / 'reserve' / 'failed' / commit
+    failed_commit = STATE_DIR / 'failed-commit'
+    if failed_job.is_dir():
+        pending = STATE_DIR / 'reserve' / 'pending'
+        pending.mkdir(exist_ok=True)
+        os.replace(failed_job, pending / commit)
+        start('ops-runner-reserve.service')
+    elif failed_commit.exists() and failed_commit.read_text().strip() == commit:
+        failed_commit.unlink()
+        start('ops-runner-deploy.service')
+    else:
+        raise SystemExit(f'Nothing failed for {commit}.')
+
+
+def main(argv):
+    if len(argv) == 3 and argv[1] == 'classify':
+        summary = classify(json.loads(Path(argv[2]).read_text()), int(os.environ['RUNNER_VM_ID']),
+                           os.environ['AUTO_BRIDGE'], {int(v) for v in os.environ['AUTO_VLANS'].split()})
+        print(json.dumps(summary, sort_keys=True))
+        return HELD if summary['held'] else 0
+    if len(argv) == 4 and argv[1] == 'approved' and COMMIT.fullmatch(argv[2]):
+        try:
+            approved = (APPROVALS / argv[2]).read_text().strip()
+        except FileNotFoundError:
+            return 1
+        return 0 if approved == digest(json.loads(Path(argv[3]).read_text())) else 1
+    if len(argv) == 3 and argv[1] == 'approve' and COMMIT.fullmatch(argv[2]):
+        approve(argv[2])
+        return 0
+    if len(argv) == 3 and argv[1] == 'retry' and COMMIT.fullmatch(argv[2]):
+        retry(argv[2])
+        return 0
+    print(__doc__.strip().split('\n\n')[1], file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

@@ -1,6 +1,7 @@
 import contextlib
 import io
 import ipaddress
+import json
 import os
 import pathlib
 import subprocess
@@ -271,6 +272,38 @@ class RunTests(unittest.TestCase):
         with self.assertRaises(hook.HookError):
             self.run_hook([VM + '_missing'])
 
+    def test_json_files_replace_opentofu_calls(self):
+        state = {'format_version': '1.0', 'values': {'root_module': {'resources': [
+            dict(address=VM, mode='managed', type=hook.VM_TYPE, values=vm_values()),
+            dict(address=VM + '_other', mode='managed', type=hook.VM_TYPE, values=vm_values(vm_id=102)),
+        ]}}}
+        plan = {'format_version': '1.2', 'resource_changes': [
+            dict(address=VM, mode='managed', type=hook.VM_TYPE, change={'actions': ['create'], 'after': {}}),
+            dict(address=VM + '_other', mode='managed', type=hook.VM_TYPE, change={'actions': ['update'], 'after': {}}),
+            # Created by a failed (partial) apply: not in state, skipped.
+            dict(address=VM + '_gone', mode='managed', type=hook.VM_TYPE, change={'actions': ['create'], 'after': {}}),
+        ]}
+        router = Router()
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for name, data in (('plan.json', plan), ('state.json', state)):
+                path = os.path.join(tmp, name)
+                with open(path, 'w') as file:
+                    json.dump(data, file)
+                paths.append(path)
+            argv = ['hook', '--plan-json', paths[0], '--state-json', paths[1]]
+            with patch.dict(os.environ, HOME=tmp), patch.object(sys, 'argv', argv), \
+                    patch.object(hook, 'tofu_json', side_effect=AssertionError), \
+                    patch.object(hook, 'load_config', return_value=('https://router.invalid', VLANS)), \
+                    patch.object(hook, 'load_credentials', return_value={}), \
+                    patch.object(hook, 'Router', return_value=router), contextlib.redirect_stdout(out):
+                self.assertEqual(hook.main(), 0)
+        self.assertEqual(out.getvalue(), f'{VM} (VM 101, net0): 192.0.2.11 (reserved)\n')
+        with patch.object(sys, 'argv', ['hook', '--plan-json', 'p']), contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit):
+            hook.main()
+
     def test_preflight_without_new_vms_needs_no_credentials(self):
         with patch.object(hook, 'tofu_json', return_value={'format_version': '1.0', 'resource_changes': []}), \
                 patch.object(hook, 'load_credentials', side_effect=AssertionError):
@@ -326,6 +359,7 @@ class WrapperTests(unittest.TestCase):
             stubs = {
                 'bw': "printf '%s\\n' 11111111-1111-1111-1111-111111111111",
                 'tofu': 'test -z "${OPNSENSE_API_KEY:-}" || exit 99\n'
+                        '[ "$1" = init ] || test "$TF_VAR_admin_ssh_public_key" = "ssh-ed25519 AAAAtest admin" || exit 96\n'
                         'case "$PG_CONN_STR" in "host=/"*" dbname=tofu_state user=tofu sslmode=disable") ;; *) exit 97;; esac\n'
                         'echo "tofu $1" >> "$TRACE"\n'
                         'if [ "$1" = apply ]; then exit "$APPLY_STATUS"; fi',
@@ -348,7 +382,8 @@ class WrapperTests(unittest.TestCase):
             env.update(PATH=f'{root}:{os.environ["PATH"]}', TRACE=str(log), BW_SESSION='test',
                        OPNSENSE_API_KEY='fixture', APPLY_STATUS=str(apply_status),
                        PREFLIGHT_STATUS=str(preflight_status), HOOK_STATUS=str(hook_status),
-                       TUNNEL_STATUS=str(tunnel_status))
+                       TUNNEL_STATUS=str(tunnel_status), ADMIN_SSH_PUBLIC_KEY_FILE=str(root / 'admin.pub'))
+            (root / 'admin.pub').write_text('ssh-ed25519 AAAAtest admin\n')
             env.update(extra_env or {})
             result = subprocess.run(['bash', str(hook.ROOT / 'pve-tofu.sh'), *args], input=answer,
                                     env=env, capture_output=True, text=True)

@@ -48,7 +48,8 @@ uuid='^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit
 printf -v PROXMOX_VE_API_TOKEN '%s@%s!%s=%s' opentofu pve jukebox "$secret"
 unset secret
 export PROXMOX_VE_API_TOKEN
-export TF_VAR_admin_ssh_public_key_path="${TF_VAR_admin_ssh_public_key_path:-$HOME/.ssh/id_ed25519_proxmox.pub}"
+TF_VAR_admin_ssh_public_key=$(<"${ADMIN_SSH_PUBLIC_KEY_FILE:-$HOME/.ssh/id_ed25519_proxmox.pub}")
+export TF_VAR_admin_ssh_public_key
 export NO_PROXY=100.111.148.79 no_proxy=100.111.148.79
 
 if [[ $mode == plan ]]; then

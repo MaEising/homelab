@@ -3,6 +3,7 @@
 
 pve-tofu.sh runs this with --plan after every apply. It only handles VMs that the
 plan creates or replaces. Pass resource addresses instead to retry a reservation.
+ops-runner passes --plan-json and --state-json from its apply instead.
 """
 
 import argparse
@@ -185,15 +186,23 @@ def resolve_scope(api, vlan, pool):
     return Scope(net, identifier, router_ips, pool)
 
 
+def check_format(data):
+    if str(data['format_version']).split('.')[0] != '1':
+        raise HookError('Unsupported OpenTofu JSON format')
+    return data
+
+
 def tofu_json(*args):
     # Parse JSON in memory only. Do not refresh or print any state or plan values.
     env = {k: v for k, v in os.environ.items() if not k.startswith(('OPNSENSE_', 'TF_LOG', 'TF_CLI_ARGS'))}
     result = subprocess.run(['tofu', 'show', '-json', *args], cwd=ROOT, env=env,
                             capture_output=True, check=True, timeout=60)
-    data = json.loads(result.stdout)
-    if str(data['format_version']).split('.')[0] != '1':
-        raise HookError('Unsupported OpenTofu JSON format')
-    return data
+    return check_format(json.loads(result.stdout))
+
+
+def json_file(path):
+    with open(path) as file:
+        return check_format(json.load(file))
 
 
 def planned_vms(plan):
@@ -405,9 +414,9 @@ def preflight(plan_file):
         resolve_scope(api, vlan, vlans[vlan])
 
 
-def run(addresses, dry_run, retry_hint):
+def run(addresses, dry_run, retry_hint, state=None):
     url, vlans = load_config()
-    vms = state_vms(tofu_json())
+    vms = state_vms(state if state is not None else tofu_json())
     missing = [a for a in addresses if a not in vms]
     if missing:
         raise HookError(f'Not a Proxmox VM in OpenTofu state: {", ".join(missing)}')
@@ -445,10 +454,20 @@ def main():
     parser.add_argument('--plan', help='saved plan file; handle the VMs it creates or replaces')
     parser.add_argument('--preflight', action='store_true', help='with --plan: check before apply, no writes')
     parser.add_argument('--dry-run', action='store_true', help='show the address that would be reserved')
+    parser.add_argument('--plan-json', help='plan as `tofu show -json` output (needs --state-json)')
+    parser.add_argument('--state-json', help='state as `tofu show -json` output after the apply')
     args = parser.parse_args()
-    if bool(args.plan) == bool(args.addresses) or (args.preflight and not args.plan):
+    if args.plan_json or args.state_json:
+        if not (args.plan_json and args.state_json) or args.plan or args.addresses or args.preflight:
+            parser.error('pass --plan-json and --state-json together, without other modes')
+    elif bool(args.plan) == bool(args.addresses) or (args.preflight and not args.plan):
         parser.error('pass either --plan PLAN [--preflight] or one or more resource addresses')
     try:
+        if args.plan_json:
+            # After a partial apply, only the VMs that exist in state.
+            state = json_file(args.state_json)
+            addresses = sorted(set(planned_vms(json_file(args.plan_json))) & set(state_vms(state)))
+            return run(addresses, args.dry_run, retry_hint=False, state=state)
         if args.preflight:
             preflight(args.plan)
             return 0

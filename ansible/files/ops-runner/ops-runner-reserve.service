@@ -1,0 +1,24 @@
+[Unit]
+Description=ops-runner: reserve DHCP addresses of VMs created by the last deploy
+Wants=network-online.target
+After=network-online.target
+# Only after a deploy created VMs.
+ConditionDirectoryNotEmpty=/var/lib/ops-runner/reserve/pending
+
+[Service]
+Type=oneshot
+User=opsrunner
+Group=opsrunner
+EnvironmentFile=/etc/ops-runner/runner.env
+LoadCredential=opnsense-api-key:/etc/ops-runner/opnsense-api-key
+ExecStart=/usr/local/lib/ops-runner/ops-runner reserve
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ReadWritePaths=/var/lib/ops-runner
+# No commit content and no Proxmox token here; network only to OPNsense
+# (drop-in from ansible/ops-runner.yml).
+InaccessiblePaths=/var/lib/ops-runner/.ssh /var/lib/ops-runner/homelab.git
+IPAddressDeny=any
