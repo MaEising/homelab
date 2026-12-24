@@ -47,6 +47,13 @@ check() {
     if [[ $1 == 0 ]]; then printf 'OK    %s%s\n' "$2" "${3:+ ($3)}"
     else printf 'FAIL  %s%s\n' "$2" "${3:+: $3}"; failed=1; fi
   }
+  # Proxmox GET piped into a Python expression; on a curl error, report curl's message.
+  pve_json() {
+    local body
+    body=$(pve_get "$1" "$2" 2>&1) || { printf '%s' "$body"; return 1; }
+    python3 -c "import json, sys; d = json.load(sys.stdin)['data']; print($3)" <<<"$body" 2>&1 | tail -n 1
+    return "${PIPESTATUS[0]}"
+  }
   host=${PVE_URL#https://}; host=${host%%[:/]*}
 
   out=$(getent ahostsv4 "$host" | awk 'NR == 1 { print $1 }') || true
@@ -55,11 +62,9 @@ check() {
 
   rc=0; token=$(proxmox_token 2>&1) || rc=$?
   if [[ $rc == 0 ]]; then
-    rc=0; out=$(pve_get "$token" version 2>&1 |
-      python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["version"])' 2>&1) || rc=$?
+    rc=0; out=$(pve_json "$token" version "d['version']") || rc=$?
     report "$rc" 'Proxmox TLS and token' "${out//$'\n'/ }"
-    rc=0; out=$(pve_get "$token" 'cluster/resources?type=vm' 2>&1 |
-      python3 -c 'import json, sys; print(len(json.load(sys.stdin)["data"]), "VMs visible")' 2>&1) || rc=$?
+    rc=0; out=$(pve_json "$token" 'cluster/resources?type=vm' "len(d), 'VMs visible'") || rc=$?
     report "$rc" 'Proxmox read access' "${out//$'\n'/ }"
   else
     report 1 'Proxmox token' "$token"
