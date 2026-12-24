@@ -4,8 +4,8 @@ The runner applies `origin/main` with its own credentials: merging to `main` app
 
 Every 5 minutes `ops-runner-deploy.timer` plans the newest `main` commit once and:
 
-- applies it if it only creates or changes Proxmox VMs with NICs on `vmbr0` in a non-management VLAN without trunks, then reserves the DHCP addresses of new VMs under the VM name and removes the reservations of deleted VMs
-- holds everything else (delete, replace, other resource types, other networks, the runner's own VM) for `sudo ops-runner-gate approve <commit>`
+- applies it if it only creates or changes Proxmox VMs with NICs on `vmbr0` in `ops_runner.auto_vlans` (`config/homelab.json`) without trunks, then reserves the DHCP addresses of new VMs under the VM name and removes the reservations of deleted VMs
+- holds everything else (delete, replace, other resource types, other networks, the runner's own VM) for `sudo ops-runner-gate approve <commit>`; VMs in other VLANs are applied from jukebox (`docs/vm-provision.md`)
 - does not retry a failed plan, apply, or reservation on its own
 
 The input policy rejects functions that read local files, so commit HCL cannot copy runner secrets into a VM.

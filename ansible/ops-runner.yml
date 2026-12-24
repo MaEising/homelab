@@ -20,8 +20,9 @@
     homelab: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../infra/proxmox/config/homelab.json') | from_json }}"
     pve_host: "{{ homelab.proxmox.base_url | urlsplit('hostname') }}"
     opnsense_host: "{{ homelab.opnsense.base_url | urlsplit('hostname') }}"
-    # VLANs the runner may attach new or changed VMs to without approval.
-    auto_vlans: "{{ homelab.vlans | dict2items | rejectattr('value.name', 'equalto', 'MGMT') | map(attribute='key') | join(' ') }}"
+    # VLANs the runner may attach new or changed VMs to without approval; its
+    # Proxmox token has SDN.Use only on these (docs/ops-runner.md step 11).
+    auto_vlans: "{{ homelab.ops_runner.auto_vlans | join(' ') }}"
     # 5-minute deploy timer; pass -e ops_runner_auto_apply=false to stop it.
     ops_runner_auto_apply: true
     # Provider version pinned by the repository's lock file.

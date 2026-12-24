@@ -21,7 +21,8 @@ BANNED_WORDS = re.compile(
 # into an auto-applied VM or state; banned as words, so comments or a runtime
 # template cannot hide a call. Outputs would reach state without the gate.
 FILE_FUNCTIONS = re.compile(r'\b(file\w*|templatefile|templatestring|abspath|pathexpand|output)\b|provider::')
-BACKEND = re.compile(r'\bbackend\b')
+# HCL identifiers may contain '-', so quizdon-backend is a name, not the keyword.
+BACKEND = re.compile(r'(?<![\w-])backend(?![\w-])')
 ALLOWED_BACKEND = re.compile(r'[ \t]*backend[ \t]+"pg"[ \t]*\{[ \t]*\}[ \t]*')
 PROVIDER = re.compile(r'\bprovider\b')
 PROVIDER_FILE = re.compile(r'\s*provider\s+"proxmox"\s*\{\s*endpoint\s*=\s*"[^"$%{}\\]*"\s*\}\s*')
