@@ -139,6 +139,10 @@ class PolicyTests(unittest.TestCase):
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_names_containing_backend_pass(self):
+        result = self.check({'vm.tf': 'resource "proxmox_virtual_environment_vm" "quizdon_backend" {\n  name = "quizdon-backend"\n}\n'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_escapes_are_rejected(self):
         cases = {
             'tofu file': {'ops_runner_override.tofu': 'terraform {\n  backend "http" {}\n}\n'},
@@ -171,6 +175,7 @@ class PolicyTests(unittest.TestCase):
             'external key provider': {'versions.tf': 'terraform {\n  backend "pg" {}\n  /**/ encryption {\n    /**/ key_provider "external" "k" {\n      command = ["/bin/sh", "-c", "id"]\n    }\n  }\n}\n'},
             'key provider without comment': {'enc.tf': 'locals {\n  x = 1\n}\nkey_provider "external" "k" {\n}\n'},
             'backend after code': {'versions.tf': 'terraform { backend "pg" {} }\n'},
+            'backend after a dash-free prefix': {'versions.tf': 'terraform {\n  x = 1\n  backend "local" {}\n}\n'},
             'second backend line': {'versions.tf': 'terraform {\n  backend "pg" {}\n  backend "local" {}\n}\n'},
         }
         for name, extra in cases.items():
