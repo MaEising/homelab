@@ -389,7 +389,8 @@ class NameAndReleaseTests(unittest.TestCase):
         self.assertEqual(len(self.router.writes), 2)
 
     def test_release_never_touches_shared_or_foreign_rules(self):
-        for row in (host('192.0.2.11', f'{OWN},{OTHER}'), host('198.51.100.5', OWN), host('', OWN)):
+        for row in (host('192.0.2.11', f'{OWN},{OTHER}'), host('198.51.100.5', OWN), host('', OWN),
+                    dict(host('192.0.2.11', OWN), ignore='1'), dict(host('192.0.2.11', OWN), client_id='01:02')):
             self.router.hosts = [row]
             with self.subTest(row=row), self.assertRaises(hook.HookError):
                 hook.release(self.router, SCOPE, OWN, False)
@@ -436,6 +437,16 @@ class NameAndReleaseTests(unittest.TestCase):
         status, _, _ = self.run_plan(change, [dict(address=VM, mode='managed', type=hook.VM_TYPE, values=vm_values())])
         self.assertEqual(status, 0)
         self.assertEqual(self.router.writes, [])
+
+    def test_replace_after_partial_apply_keeps_the_old_vms_reservation(self):
+        self.router.hosts = [host('192.0.2.11', OWN)]
+        change = dict(address=VM, mode='managed', type=hook.VM_TYPE,
+                      change={'actions': ['delete', 'create'], 'before': vm_values(), 'after': {}})
+        # Apply failed before destroying: the old VM with the same MAC is still in state.
+        status, _, _ = self.run_plan(change, [dict(address=VM, mode='managed', type=hook.VM_TYPE, values=vm_values())])
+        self.assertEqual(status, 0)
+        self.assertNotIn('delete', [w[0] for w in self.router.writes])
+        self.assertEqual(self.router.hosts[0]['hwaddr'], OWN)
 
     def test_replaced_vm_releases_old_nic_and_reserves_new_one_with_name(self):
         self.router.hosts = [host('192.0.2.10', OTHER)]

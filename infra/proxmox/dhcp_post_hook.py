@@ -340,7 +340,8 @@ def owned_rows(api, scope, mac):
         if mac not in macs:
             continue
         ips = {ip_address(ip.strip()) for ip in row['ip'].split(',') if ip.strip()}
-        if macs != {mac} or not ips or not all(ip in scope.net for ip in ips):
+        if (macs != {mac} or not ips or not all(ip in scope.net for ip in ips)
+                or row['ignore'] != '0' or row['client_id'] not in ('', '*')):
             raise HookError('A Dnsmasq rule for the MAC is not a plain reservation in this VLAN; not removing it')
         rows.append((row['uuid'], sorted(ips)))
     return rows
@@ -482,9 +483,17 @@ def preflight(plan_file):
 
 def run(addresses, dry_run, retry_hint, state=None, deleted=None):
     url, vlans = load_config()
-    releases = [t for address, values in sorted((deleted or {}).items())
-                for t in released_targets(address, values, vlans)]
     vms = state_vms(state if state is not None else tofu_json())
+    # Never release a MAC that a VM in state still uses: a replacement with the
+    # same MAC, another VM, or an old VM left by a partial apply.
+    in_use = {mac_address(nic['mac_address']) for values in vms.values()
+              for nic in values.get('network_device') or [] if nic.get('mac_address')}
+    releases = []
+    for address, values in sorted((deleted or {}).items()):
+        for index, nic in enumerate(values.get('network_device') or []):
+            if nic.get('mac_address') and nic.get('vlan_id') not in vlans:
+                print(f'{address} net{index}: VLAN {nic.get("vlan_id")} has no DHCP range; no reservation to remove')
+        releases += [t for t in released_targets(address, values, vlans) if t.mac not in in_use]
     missing = [a for a in addresses if a not in vms]
     if missing:
         raise HookError(f'Not a Proxmox VM in OpenTofu state: {", ".join(missing)}')
