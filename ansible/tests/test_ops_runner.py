@@ -83,6 +83,10 @@ class GateTests(unittest.TestCase):
     def test_changes_that_need_approval(self):
         unknown = vm_change('create', after={'vm_id': 104})
         unknown['change']['after_unknown'] = {'network_device': True}
+        unknown_trunks = vm_change('create', after=vm(102, trunks=None))
+        unknown_trunks['change']['after_unknown'] = {'network_device': [{'trunks': True}]}
+        imported = vm_change('no-op', before=vm(105), after=vm(105))
+        imported['importing'] = {'id': '105'}
         cases = {
             'delete': vm_change('delete', before=vm(102)),
             'replace': vm_change('delete', 'create', before=vm(102), after=vm(102)),
@@ -96,12 +100,24 @@ class GateTests(unittest.TestCase):
             'other bridge': vm_change('create', after=vm(102, bridge='vmbr1')),
             'unlisted VLAN': vm_change('create', after=vm(102, vlan=40)),
             'forget': vm_change('forget', before=vm(102)),
+            'unknown trunks': unknown_trunks,
+            'import': imported,
         }
         for name, change in cases.items():
             with self.subTest(name):
                 rc, summary = self.classify(change)
                 self.assertEqual(rc, 3, summary)
                 self.assertTrue(summary['changes'][0]['hold'])
+
+
+    def test_output_changes_are_held(self):
+        with tempfile.NamedTemporaryFile('w', suffix='.json') as plan:
+            json.dump({'format_version': '1.2', 'resource_changes': [],
+                       'output_changes': {'x': {'actions': ['create']}}}, plan)
+            plan.flush()
+            result = subprocess.run(['python3', str(GATE), 'classify', plan.name], capture_output=True, text=True,
+                                    env=dict(os.environ, RUNNER_VM_ID='101', AUTO_BRIDGE='vmbr0', AUTO_VLANS='20 30'))
+        self.assertEqual(result.returncode, 3, result.stderr)
 
 
 class PolicyTests(unittest.TestCase):
@@ -141,6 +157,10 @@ class PolicyTests(unittest.TestCase):
             'file function': {'main.tf': 'resource "proxmox_virtual_environment_vm" "x" {\n  description = file("/proc/self/environ")\n}\n'},
             'file function variant': {'main.tf': 'locals {\n  x = filebase64 ("/run/credentials/x")\n}\n'},
             'templatefile': {'main.tf': 'locals {\n  x = templatefile("/etc/x", {})\n}\n'},
+            'templatestring': {'main.tf': 'locals {\n  t = "$${fi${""}le(\\"/proc/self/environ\\")}"\n  x = templatestring(local.t, {})\n}\n'},
+            'comment before paren': {'main.tf': 'locals {\n  x = [file # c\n("/etc/hostname")]\n}\n'},
+            'core namespace': {'main.tf': 'locals {\n  x = [core::file // c\n("/etc/hostname")]\n}\n'},
+            'output': {'main.tf': 'output "x" {\n  value = 1\n}\n'},
             'provider function': {'main.tf': 'locals {\n  x = provider::proxmox::f()\n}\n'},
             'provider expression': {'provider.tf': 'provider "proxmox" {\n  endpoint = "https://${file("/x")}"\n}\n'},
             'comment before module': {'m.tf': '/**/ module "m" {\n  source = "git::https://example.test/m"\n}\n'},

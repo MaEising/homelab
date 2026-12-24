@@ -204,7 +204,9 @@ deploy() {
   tofu apply -input=false -lock-timeout=120s -no-color "$run/plan.tfplan" || rc=$?
   # Hand created VMs to the DHCP reservation unit (no Proxmox token there),
   # also after a partial apply.
-  tofu show -json > "$run/state.json" && queue_reservation || rc=1
+  if ! { tofu show -json > "$run/state.json" && queue_reservation; }; then
+    printf 'ops-runner: %s: DHCP reservation not queued; on jukebox: ./pve-tofu.sh reserve <resource>\n' "$commit" >&2
+  fi
   if [[ $rc != 0 ]]; then
     printf 'ops-runner: %s: apply failed; not retried automatically\n' "$commit" >&2
     return 1
@@ -235,7 +237,7 @@ reserve() {
   key=$(<"$CREDENTIALS_DIRECTORY/opnsense-api-key")
   mkdir -p "$STATE_DIR/reserve/failed"
   for job in "$STATE_DIR"/reserve/pending/*/; do
-    [[ -d $job ]] || continue
+    [[ -d $job && $job != *.tmp/ ]] || continue
     job=${job%/}; commit=${job##*/}
     if OPNSENSE_API_KEY=${key%%:*} OPNSENSE_API_SECRET=${key#*:} \
         python3 "$DHCP_HOOK" --plan-json "$job/plan.json" --state-json "$job/state.json"; then

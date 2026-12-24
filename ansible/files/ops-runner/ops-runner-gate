@@ -36,6 +36,14 @@ def nics(values):
     return devices if isinstance(devices, list) else []
 
 
+def has_true(value):
+    if isinstance(value, dict):
+        return any(has_true(v) for v in value.values())
+    if isinstance(value, list):
+        return any(has_true(v) for v in value)
+    return value is True
+
+
 def reasons(change, runner_vm_id, bridge, vlans):
     actions = change['change']['actions']
     found = []
@@ -49,8 +57,10 @@ def reasons(change, runner_vm_id, bridge, vlans):
             found.append("the runner's own VM")
             break
     unknown = change['change'].get('after_unknown') or {}
-    if isinstance(unknown, dict) and unknown.get('network_device') is True:
-        found.append('network devices unknown until apply')
+    if isinstance(unknown, dict) and has_true(unknown.get('network_device')):
+        found.append('network settings unknown until apply')
+    if change.get('importing') or change.get('previous_address'):
+        found.append('import or move')
     # Allowlist: untagged traffic on the Proxmox port is the management VLAN,
     # and trunks would add tagged VLANs on top of vlan_id.
     for values in (before, after):
@@ -68,10 +78,15 @@ def classify(plan, runner_vm_id, bridge, vlans):
     changes = []
     for change in plan.get('resource_changes', []):
         actions = change['change']['actions']
-        if change.get('mode') != 'managed' or actions in (['no-op'], ['read']):
+        if change.get('mode') != 'managed' or actions == ['read']:
+            continue
+        if actions == ['no-op'] and not (change.get('importing') or change.get('previous_address')):
             continue
         changes.append({'address': change['address'], 'actions': actions,
                         'hold': reasons(change, runner_vm_id, bridge, vlans)})
+    for name, output in sorted((plan.get('output_changes') or {}).items()):
+        if output['actions'] != ['no-op']:
+            changes.append({'address': f'output.{name}', 'actions': output['actions'], 'hold': ['output']})
     changes.sort(key=lambda c: c['address'])
     return {'changes': changes, 'held': any(c['hold'] for c in changes)}
 
