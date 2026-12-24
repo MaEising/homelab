@@ -15,7 +15,14 @@ Check out the wanted quiz_don revision, then:
 set +x; BW_SESSION=$(bw unlock --raw) && export BW_SESSION && ansible-playbook quizdon-backend.yml
 ```
 
-Done when the last task reports the health check as `ok`. The playbook also sets time from OPNsense, apt over HTTPS, daily security updates, and Docker from download.docker.com. Containers restart on boot (`restart: unless-stopped`).
+Done when the last task reports the health check as `ok`. Containers restart on boot (`restart: unless-stopped`).
+
+The playbook also hardens the VM:
+- time from OPNsense, apt over HTTPS, Docker from download.docker.com
+- daily security updates; reboot at 04:00 (Europe/Berlin) when an update requires it, which ends running games
+- SSH: keys only, no root, only `matthis`
+- Docker defaults: `no-new-privileges`, no inter-container traffic on the default bridge, `live-restore`, logs 3 × 10 MB
+- the run fails if a container publishes a port
 
 ## Rotate the tunnel token
 
