@@ -138,23 +138,10 @@ Delete the downloaded key file.
 ## 13. Install the deploy logic (jukebox, `ansible/`, after merging this change)
 
 ```bash
-git pull --ff-only && ansible-playbook ops-runner.yml -e opnsense_ca_file=$HOME/opnsense-ca.pem -e ops_runner_auto_apply=false
+git pull --ff-only && ansible-playbook ops-runner.yml -e opnsense_ca_file=$HOME/opnsense-ca.pem
 ```
 
-On the runner, plan first; deploy by hand only if the plan shows `No changes`:
-
-```bash
-sudo systemctl start ops-runner-plan.service; journalctl -u ops-runner-plan.service -n 5 -o cat --no-pager
-sudo systemctl start ops-runner-deploy.service; journalctl -u ops-runner-deploy.service -n 5 -o cat --no-pager
-```
-
-Expected both times: `ops-runner: <commit>: No changes`.
-
-## 14. Switch on automatic deploys (jukebox, `ansible/`)
-
-```bash
-ansible-playbook ops-runner.yml -e opnsense_ca_file=$HOME/opnsense-ca.pem
-```
+The playbook plans `main` first and switches on the deploy timer only if the plan shows `No changes`.
 
 ## Operation (runner)
 

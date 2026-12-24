@@ -394,6 +394,41 @@
         enabled: true
         state: started
 
+    - name: Check whether automatic deploys are already on
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, ops-runner-deploy.timer]
+      register: deploy_timer
+      changed_when: false
+      failed_when: false
+
+    - name: Forget the previous plan result
+      ansible.builtin.file:
+        path: '{{ runner_home }}/last-plan'
+        state: absent
+      when: ops_runner_auto_apply | bool and deploy_timer.stdout != 'enabled'
+
+    - name: Plan main before switching on deploys
+      ansible.builtin.command:
+        argv: [systemctl, start, ops-runner-plan.service]
+      changed_when: false
+      failed_when: false
+      when: ops_runner_auto_apply | bool and deploy_timer.stdout != 'enabled'
+
+    - name: Read the plan result
+      ansible.builtin.slurp:
+        src: '{{ runner_home }}/last-plan'
+      register: last_plan
+      failed_when: false
+      when: ops_runner_auto_apply | bool and deploy_timer.stdout != 'enabled'
+
+    - name: Switch on deploys only if main plans without changes
+      ansible.builtin.assert:
+        that: last_plan.content is defined and (last_plan.content | b64decode).split()[2] == '0'
+        fail_msg: >-
+          main does not plan cleanly; deploys stay off. On the runner:
+          journalctl -u ops-runner-plan.service -n 30 -o cat --no-pager
+      when: ops_runner_auto_apply | bool and deploy_timer.stdout != 'enabled'
+
     - name: Switch automatic deploys on or off
       ansible.builtin.systemd_service:
         name: ops-runner-deploy.timer
