@@ -153,6 +153,7 @@ sudo ops-runner-gate retry <commit>     # after fixing the cause: retry a failed
 
 - A failed reservation leaves the VM running without a reserved address. Typical causes: OPNsense key, or a VLAN without `dhcp_range` in `config/homelab.json`.
 - Moving an existing VM to another VLAN does not move its reservation: `./pve-tofu.sh reserve <resource>` on jukebox.
+- Deleting a VM keeps its reservation: remove it in OPNsense under Services → Dnsmasq DNS & DHCP → Hosts.
 
 ## Files
 

@@ -110,11 +110,13 @@ class Router:
         self.client = build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=context))
 
     def request(self, path, body=None, namespace='dnsmasq'):
-        data = None if body is None else json.dumps(body).encode()
-        req = Request(f'{self.origin}/{namespace}{path}', data=data, headers={
-            'Authorization': self.auth, 'Accept': 'application/json',
-            'Content-Type': 'application/json',
-        })
+        headers = {'Authorization': self.auth, 'Accept': 'application/json'}
+        data = None
+        if body is not None:
+            # Only with a body: OPNsense rejects a GET that announces JSON without one.
+            data = json.dumps(body).encode()
+            headers['Content-Type'] = 'application/json'
+        req = Request(f'{self.origin}/{namespace}{path}', data=data, headers=headers)
         try:
             with self.client.open(req, timeout=5) as response:
                 raw = response.read(MAX_BODY + 1)
