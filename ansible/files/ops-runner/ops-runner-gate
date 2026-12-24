@@ -36,12 +36,20 @@ def nics(values):
     return devices if isinstance(devices, list) else []
 
 
-def has_true(value):
-    if isinstance(value, dict):
-        return any(has_true(v) for v in value.values())
+NIC_GATED = ('bridge', 'vlan_id', 'trunks')
+
+
+def network_unknown(value):
+    """True if the NIC list, a NIC, or a gated NIC field is unknown until apply.
+
+    Other fields such as the generated MAC address are always unknown for new VMs.
+    """
+    if value is True:
+        return True
     if isinstance(value, list):
-        return any(has_true(v) for v in value)
-    return value is True
+        return any(nic is True or (isinstance(nic, dict) and any(nic.get(k) is True for k in NIC_GATED))
+                   for nic in value)
+    return False
 
 
 def reasons(change, runner_vm_id, bridge, vlans):
@@ -57,7 +65,7 @@ def reasons(change, runner_vm_id, bridge, vlans):
             found.append("the runner's own VM")
             break
     unknown = change['change'].get('after_unknown') or {}
-    if isinstance(unknown, dict) and has_true(unknown.get('network_device')):
+    if isinstance(unknown, dict) and network_unknown(unknown.get('network_device')):
         found.append('network settings unknown until apply')
     if change.get('importing') or change.get('previous_address'):
         found.append('import or move')

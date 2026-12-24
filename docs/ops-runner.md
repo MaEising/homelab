@@ -114,14 +114,14 @@ Repository → Settings → Rules → new branch ruleset for `main`: require a p
 ## 11. Write access in Proxmox (pve)
 
 ```bash
-pveum role add OpsRunnerApply --privs 'VM.Allocate VM.Audit VM.Config.CDROM VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType VM.Config.Memory VM.Config.Network VM.Config.Options VM.GuestAgent.Audit VM.PowerMgmt Datastore.AllocateSpace Datastore.Audit SDN.Use'
+pveum role add OpsRunnerApply --privs 'VM.Allocate VM.Audit VM.Config.CDROM VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType VM.Config.Memory VM.Config.Network VM.Config.Options VM.GuestAgent.Audit VM.PowerMgmt Datastore.AllocateSpace Datastore.Audit Pool.Audit SDN.Audit SDN.Use'
 for p in /pool/iac /storage/local-lvm /sdn/zones/localnetwork/vmbr0/20 /sdn/zones/localnetwork/vmbr0/30; do
   pveum acl modify "$p" --users ops-runner@pve --roles OpsRunnerApply
   pveum acl modify "$p" --tokens 'ops-runner@pve!runner' --roles OpsRunnerApply
 done
 ```
 
-`VM.Allocate` also allows deleting VMs in the pool; the runner's gate holds deletions for approval.
+These ACLs replace the read role on their paths, so the role repeats the audit privileges. `VM.Allocate` also allows deleting VMs in the pool; the runner's gate holds deletions for approval.
 
 ## 12. OPNsense API key for DHCP reservations (OPNsense UI, runner)
 
