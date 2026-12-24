@@ -211,7 +211,9 @@ class RunnerTests(unittest.TestCase):
     def test_check_fails_on_tls_error(self):
         result = self.run_runner('check', CURL_STATUS='60')
         self.assertEqual(result.returncode, 1)
-        self.assertIn('FAIL  Proxmox TLS and token', result.stdout)
+        self.assertIn('FAIL  Proxmox TLS and token: curl: (60) SSL certificate problem', result.stdout)
+        self.assertIn('FAIL  Proxmox read access: curl: (60)', result.stdout)
+        self.assertNotIn('Traceback', result.stdout)
         self.assertIn('FAIL  OPNsense TLS', result.stdout)
 
     def test_unknown_mode(self):
