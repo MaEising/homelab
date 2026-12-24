@@ -82,6 +82,7 @@ All lines must start with `OK`.
 ## 8. Move the state (jukebox, `infra/proxmox`)
 
 ```bash
+ssh -i ~/.ssh/id_ed25519_proxmox -o IdentitiesOnly=yes matthis@10.10.20.170 true   # once: accept SHA256:80r7ivjCzLEky3cLnMvMuvk9XNwxBGiZEo/I2BzI7NQ
 mkdir -p ~/tofu-state-backup && install -m 600 terraform.tfstate ~/tofu-state-backup/terraform.tfstate.$(date +%F)
 ./pve-tofu.sh init          # answer "yes" to copy the state
 mv terraform.tfstate* ~/tofu-state-backup/

@@ -30,7 +30,7 @@ cleanup() {
   rm -rf -- "$work"
 }
 trap cleanup EXIT
-ssh -fN -M -S "$work/ssh.ctl" -i "$HOME/.ssh/id_ed25519_proxmox" -o BatchMode=yes -o ExitOnForwardFailure=yes \
+ssh -fN -M -S "$work/ssh.ctl" -i "$HOME/.ssh/id_ed25519_proxmox" -o IdentitiesOnly=yes -o BatchMode=yes -o ExitOnForwardFailure=yes \
   -L "$work/.s.PGSQL.5432:/var/run/postgresql/.s.PGSQL.5432" "$runner"
 export PG_CONN_STR="host=$work dbname=tofu_state user=tofu sslmode=disable"
 
