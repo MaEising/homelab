@@ -5,11 +5,18 @@ The OpenTofu state lives on ops-runner (see `docs/ops-runner.md`); `pve-tofu.sh`
 
 ## One-time setup
 
-```bash
-install -m 600 .env.example .env   # then fill in the values
-```
+1. OPNsense: own API user for jukebox with *Interfaces: Overview* and the Dnsmasq privileges; create an API key.
+2. Fill in `.env` (set `OPNSENSE_CA_FILE` to the exported web certificate, System → Trust → Certificates → download → Certificate):
+   ```bash
+   install -m 600 .env.example .env
+   ```
+3. Resolve the name from the OPNsense web certificate (`opnsense.base_url`):
+   ```bash
+   grep -qi 'opnsense.internal' /etc/hosts || echo '10.10.10.1 OPNsense.internal' | sudo tee -a /etc/hosts
+   ```
+4. Check: `./pve-tofu.sh reserve --dry-run proxmox_virtual_environment_vm.ops_runner` prints `10.10.20.170 (unchanged)`.
 
-`opnsense.base_url` in `config/homelab.json` uses the name from the OPNsense web certificate; jukebox must resolve it and trust that certificate.
+VLANs outside `ops_runner.auto_vlans` are applied from jukebox with `./pve-tofu.sh apply`. The jukebox token needs `SDN.Use` on `/sdn/zones/localnetwork/vmbr0/<vlan>` for each VLAN it uses.
 
 ## New VM
 

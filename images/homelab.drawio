@@ -414,11 +414,20 @@
         <mxCell id="100" value="10.10.40.0/24&lt;br&gt;OPNsense: 10.10.40.1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
           <mxGeometry x="1799.2" y="540.8000000000001" width="455.0" height="91.0" as="geometry" />
         </mxCell>
-        <mxCell id="101" value="" style="rounded=1;fillColor=#f1eafd;strokeColor=#b0bcc9;strokeWidth=2;" vertex="1" parent="1">
-          <mxGeometry x="1799.2" y="695.5" width="457.6" height="130.0" as="geometry" />
+        <mxCell id="quizdon-backend-icon" value="" style="rounded=1;fillColor=#e2e8f0;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1817.4" y="695.5" width="71.5" height="93.60000000000001" as="geometry" />
         </mxCell>
-        <mxCell id="102" value="+" style="text;html=1;whiteSpace=wrap;align=center;verticalAlign=middle;fontSize=41.6;fontColor=#8896a6;" vertex="1" parent="1">
-          <mxGeometry x="1799.2" y="695.5" width="457.6" height="130.0" as="geometry" />
+        <mxCell id="quizdon-backend-bar1" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1827.8" y="713.7" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="quizdon-backend-bar2" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1827.8" y="734.5" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="quizdon-backend-bar3" value="" style="rounded=1;fillColor=#94a3b8;strokeColor=#334155;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1827.8" y="755.3" width="50.7" height="10.4" as="geometry" />
+        </mxCell>
+        <mxCell id="quizdon-backend-label" value="quizdon-backend VM&lt;br&gt;10.10.40.187" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=27.3;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1939.6" y="690.3" width="351.0" height="117.0" as="geometry" />
         </mxCell>
         <mxCell id="103" value="" style="rounded=1;fillColor=#f1eafd;strokeColor=#b0bcc9;strokeWidth=2;" vertex="1" parent="1">
           <mxGeometry x="1799.2" y="877.5" width="457.6" height="130.0" as="geometry" />
