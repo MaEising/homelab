@@ -106,13 +106,18 @@ fetch() {
   printf 'ops-runner: fetched %s\n' "$commit"
 }
 
-# Check out the fetched commit, apply the input policy, and initialize OpenTofu.
+# One runner job at a time: fetch, plan and deploy share this lock.
+lock() {
+  exec 9>>"$STATE_DIR/runner.lock"
+  flock 9
+}
+
+# Check out COMMIT, apply the input policy, and initialize OpenTofu.
 # Runs without SSH keys and with network only to Proxmox (see the systemd units).
 prepare() {
   local token
-  commit=$(<"$STATE_DIR/fetched-commit")
   [[ $commit =~ ^[0-9a-f]{40}$ ]] || { printf 'ops-runner: no fetched commit\n' >&2; return 1; }
-  [[ $(git -C "$REPO" rev-parse --verify 'refs/remotes/origin/main^{commit}') == "$commit" ]]
+  git -C "$REPO" cat-file -e "$commit^{commit}"
   run=$(mktemp -d "$STATE_DIR/runs/$commit.XXXXXX")
   # shellcheck disable=SC2064 # expand now: the path is fixed for this run
   trap "rm -rf -- '$run'" EXIT
@@ -130,13 +135,16 @@ prepare() {
   export PROXMOX_VE_API_TOKEN=$token PG_CONN_STR
   unset token
   export TF_CLI_CONFIG_FILE=$TOFU_CONFIG TF_DATA_DIR="$run/.terraform" TF_IN_AUTOMATION=1 TF_INPUT=0
-  export TF_VAR_admin_ssh_public_key_path=$ADMIN_SSH_PUBLIC_KEY
+  TF_VAR_admin_ssh_public_key=$(<"$ADMIN_SSH_PUBLIC_KEY")
+  export TF_VAR_admin_ssh_public_key
   tofu init -input=false -lockfile=readonly -no-color
   [[ ! -e $TF_DATA_DIR/modules ]] || { printf 'ops-runner: modules are not allowed\n' >&2; return 1; }
 }
 
 plan() {
   local commit run rc
+  lock
+  commit=$(<"$STATE_DIR/fetched-commit")
   prepare
   rc=0
   tofu plan -input=false -lock-timeout=120s -detailed-exitcode -no-color -out="$run/plan.tfplan" || rc=$?
@@ -152,19 +160,20 @@ plan() {
 # Plan and apply the fetched commit once. A failed commit is not retried
 # automatically; held changes wait for `ops-runner-gate approve`.
 deploy() {
-  local commit run rc fetched
-  fetched=$(<"$STATE_DIR/fetched-commit")
-  if [[ -f $STATE_DIR/deployed-commit && $(<"$STATE_DIR/deployed-commit") == "$fetched" ]]; then
+  local commit run rc
+  lock
+  commit=$(<"$STATE_DIR/fetched-commit")
+  if [[ -f $STATE_DIR/deployed-commit && $(<"$STATE_DIR/deployed-commit") == "$commit" ]]; then
     return 0
   fi
-  if [[ -f $STATE_DIR/failed-commit && $(<"$STATE_DIR/failed-commit") == "$fetched" ]]; then
-    printf 'ops-runner: %s: failed before; merge a fix or see docs/ops-runner.md to retry\n' "$fetched"
+  if [[ -f $STATE_DIR/failed-commit && $(<"$STATE_DIR/failed-commit") == "$commit" ]]; then
+    printf 'ops-runner: %s: failed before; retry with: sudo ops-runner-gate retry %s\n' "$commit" "$commit"
     return 0
   fi
-  if [[ -f $STATE_DIR/held/$fetched.json && ! -f $APPROVALS_DIR/$fetched ]]; then
+  if [[ -f $STATE_DIR/held/$commit.json && ! -f $APPROVALS_DIR/$commit ]]; then
     return "$HELD"
   fi
-  printf '%s\n' "$fetched" > "$STATE_DIR/failed-commit"
+  printf '%s\n' "$commit" > "$STATE_DIR/failed-commit"
   prepare
   rc=0
   tofu plan -input=false -lock-timeout=120s -detailed-exitcode -no-color -out="$run/plan.tfplan" || rc=$?
@@ -172,7 +181,7 @@ deploy() {
   case $rc in
     0) printf 'ops-runner: %s: No changes\n' "$commit"; finish_deploy; return 0 ;;
     2) ;;
-    *) printf 'ops-runner: %s: plan failed\n' "$commit" >&2; return 1 ;;
+    *) printf 'ops-runner: %s: plan failed; not retried automatically\n' "$commit" >&2; return 1 ;;
   esac
 
   tofu show -json "$run/plan.tfplan" > "$run/plan.json"
@@ -191,18 +200,25 @@ deploy() {
     *) printf 'ops-runner: %s: could not classify the plan\n' "$commit" >&2; return 1 ;;
   esac
 
-  if ! tofu apply -input=false -lock-timeout=120s -no-color "$run/plan.tfplan"; then
+  rc=0
+  tofu apply -input=false -lock-timeout=120s -no-color "$run/plan.tfplan" || rc=$?
+  # Hand created VMs to the DHCP reservation unit (no Proxmox token there),
+  # also after a partial apply.
+  tofu show -json > "$run/state.json" && queue_reservation || rc=1
+  if [[ $rc != 0 ]]; then
     printf 'ops-runner: %s: apply failed; not retried automatically\n' "$commit" >&2
     return 1
   fi
-  # Hand the created VMs to the DHCP reservation step (no Proxmox token there).
-  mkdir -p "$STATE_DIR/reserve"
-  tofu show -json > "$run/state.json"
-  install -m 600 "$run/plan.json" "$STATE_DIR/reserve/plan.json"
-  install -m 600 "$run/state.json" "$STATE_DIR/reserve/state.json"
-  printf '%s\n' "$commit" > "$STATE_DIR/reserve/pending"
   printf 'ops-runner: %s: applied\n' "$commit"
   finish_deploy
+}
+
+queue_reservation() {
+  local job="$STATE_DIR/reserve/pending/$commit"
+  python3 -c 'import json, sys; sys.exit(not any(c["type"] == "proxmox_virtual_environment_vm" and "create" in c["change"]["actions"] for c in json.load(open(sys.argv[1])).get("resource_changes", [])))' "$run/plan.json" || return 0
+  mkdir -p "$job.tmp"
+  install -m 600 "$run/plan.json" "$run/state.json" "$job.tmp/"
+  mv -T -- "$job.tmp" "$job"
 }
 
 finish_deploy() {
@@ -210,26 +226,34 @@ finish_deploy() {
   rm -f -- "$STATE_DIR/failed-commit" "$STATE_DIR/held/$commit.json"
 }
 
-# Reserve DHCP addresses for VMs created by the last deploy. Runs without the
-# Proxmox token and without commit content, with network only to OPNsense.
+# Reserve DHCP addresses for VMs created by deploys. Runs without the Proxmox
+# token and without commit content, with network only to OPNsense. A failed job
+# moves to reserve/failed and is only retried with `ops-runner-gate retry`.
 reserve() {
-  local commit key
-  [[ -f $STATE_DIR/reserve/pending ]] || return 0
-  commit=$(<"$STATE_DIR/reserve/pending")
+  local job commit key failed=0
   : "${CREDENTIALS_DIRECTORY:?Start through systemd: systemctl start ops-runner-reserve.service}"
   key=$(<"$CREDENTIALS_DIRECTORY/opnsense-api-key")
-  OPNSENSE_API_KEY=${key%%:*} OPNSENSE_API_SECRET=${key#*:} \
-    python3 "$DHCP_HOOK" --plan-json "$STATE_DIR/reserve/plan.json" --state-json "$STATE_DIR/reserve/state.json" || {
-    printf 'ops-runner: %s: VM provisioned, reservation not confirmed; retry: sudo systemctl start ops-runner-reserve.service\n' "$commit" >&2
-    return 1
-  }
-  rm -f -- "$STATE_DIR/reserve/pending"
-  printf 'ops-runner: %s: DHCP reservations confirmed\n' "$commit"
+  mkdir -p "$STATE_DIR/reserve/failed"
+  for job in "$STATE_DIR"/reserve/pending/*/; do
+    [[ -d $job ]] || continue
+    job=${job%/}; commit=${job##*/}
+    if OPNSENSE_API_KEY=${key%%:*} OPNSENSE_API_SECRET=${key#*:} \
+        python3 "$DHCP_HOOK" --plan-json "$job/plan.json" --state-json "$job/state.json"; then
+      rm -rf -- "$job"
+      printf 'ops-runner: %s: DHCP reservations confirmed\n' "$commit"
+    else
+      rm -rf -- "$STATE_DIR/reserve/failed/$commit"
+      mv -T -- "$job" "$STATE_DIR/reserve/failed/$commit"
+      printf 'ops-runner: %s: VM provisioned, reservation not confirmed; retry: sudo ops-runner-gate retry %s\n' "$commit" "$commit" >&2
+      failed=1
+    fi
+  done
+  return "$failed"
 }
 
 case ${1:-} in
   check) check ;;
-  fetch) fetch ;;
+  fetch) lock; fetch ;;
   plan) plan ;;
   deploy) deploy ;;
   reserve) reserve ;;

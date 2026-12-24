@@ -464,8 +464,10 @@ def main():
         parser.error('pass either --plan PLAN [--preflight] or one or more resource addresses')
     try:
         if args.plan_json:
-            addresses = sorted(planned_vms(json_file(args.plan_json)))
-            return run(addresses, args.dry_run, retry_hint=False, state=json_file(args.state_json))
+            # After a partial apply, only the VMs that exist in state.
+            state = json_file(args.state_json)
+            addresses = sorted(set(planned_vms(json_file(args.plan_json))) & set(state_vms(state)))
+            return run(addresses, args.dry_run, retry_hint=False, state=state)
         if args.preflight:
             preflight(args.plan)
             return 0

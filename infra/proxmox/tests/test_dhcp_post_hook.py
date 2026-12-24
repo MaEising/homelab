@@ -280,6 +280,8 @@ class RunTests(unittest.TestCase):
         plan = {'format_version': '1.2', 'resource_changes': [
             dict(address=VM, mode='managed', type=hook.VM_TYPE, change={'actions': ['create'], 'after': {}}),
             dict(address=VM + '_other', mode='managed', type=hook.VM_TYPE, change={'actions': ['update'], 'after': {}}),
+            # Created by a failed (partial) apply: not in state, skipped.
+            dict(address=VM + '_gone', mode='managed', type=hook.VM_TYPE, change={'actions': ['create'], 'after': {}}),
         ]}
         router = Router()
         out = io.StringIO()
@@ -357,6 +359,7 @@ class WrapperTests(unittest.TestCase):
             stubs = {
                 'bw': "printf '%s\\n' 11111111-1111-1111-1111-111111111111",
                 'tofu': 'test -z "${OPNSENSE_API_KEY:-}" || exit 99\n'
+                        '[ "$1" = init ] || test "$TF_VAR_admin_ssh_public_key" = "ssh-ed25519 AAAAtest admin" || exit 96\n'
                         'case "$PG_CONN_STR" in "host=/"*" dbname=tofu_state user=tofu sslmode=disable") ;; *) exit 97;; esac\n'
                         'echo "tofu $1" >> "$TRACE"\n'
                         'if [ "$1" = apply ]; then exit "$APPLY_STATUS"; fi',
@@ -379,7 +382,8 @@ class WrapperTests(unittest.TestCase):
             env.update(PATH=f'{root}:{os.environ["PATH"]}', TRACE=str(log), BW_SESSION='test',
                        OPNSENSE_API_KEY='fixture', APPLY_STATUS=str(apply_status),
                        PREFLIGHT_STATUS=str(preflight_status), HOOK_STATUS=str(hook_status),
-                       TUNNEL_STATUS=str(tunnel_status))
+                       TUNNEL_STATUS=str(tunnel_status), ADMIN_SSH_PUBLIC_KEY_FILE=str(root / 'admin.pub'))
+            (root / 'admin.pub').write_text('ssh-ed25519 AAAAtest admin\n')
             env.update(extra_env or {})
             result = subprocess.run(['bash', str(hook.ROOT / 'pve-tofu.sh'), *args], input=answer,
                                     env=env, capture_output=True, text=True)

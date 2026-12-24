@@ -17,6 +17,9 @@ BANNED_NAMES = re.compile(r'(\.tofu|\.tofu\.json|\.tf\.json|\.tfvars|\.tfvars\.j
 BLOCK_COMMENT = '/*'
 BANNED_WORDS = re.compile(
     r'\b(module|provisioner|connection|encryption|key_provider|terraform_remote_state|alias)\b|\bcloud\s*\{')
+# Functions that read local files could copy runner secrets (e.g. /proc/self/environ)
+# into an auto-applied VM; provider functions are not needed either.
+FILE_FUNCTIONS = re.compile(r'\b(file\w*|templatefile|abspath|pathexpand)\s*\(|provider::')
 BACKEND = re.compile(r'\bbackend\b')
 ALLOWED_BACKEND = re.compile(r'[ \t]*backend[ \t]+"pg"[ \t]*\{[ \t]*\}[ \t]*')
 PROVIDER = re.compile(r'\bprovider\b')
@@ -35,6 +38,8 @@ def problems(root):
             found.append(f'{path.name}: block comments are not allowed')
         for match in BANNED_WORDS.finditer(text):
             found.append(f'{path.name}: "{match.group(0).rstrip("{ ").strip()}" is not allowed')
+        for match in FILE_FUNCTIONS.finditer(text):
+            found.append(f'{path.name}: "{match.group(0).rstrip("( ")}" is not allowed')
         for line in text.splitlines():
             if BACKEND.search(line) and not ALLOWED_BACKEND.fullmatch(line):
                 found.append(f'{path.name}: only `backend "pg" {{}}` is allowed')

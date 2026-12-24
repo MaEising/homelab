@@ -20,7 +20,8 @@
     homelab: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../infra/proxmox/config/homelab.json') | from_json }}"
     pve_host: "{{ homelab.proxmox.base_url | urlsplit('hostname') }}"
     opnsense_host: "{{ homelab.opnsense.base_url | urlsplit('hostname') }}"
-    mgmt_vlan: "{{ homelab.vlans | dict2items | selectattr('value.name', 'equalto', 'MGMT') | map(attribute='key') | first }}"
+    # VLANs the runner may attach new or changed VMs to without approval.
+    auto_vlans: "{{ homelab.vlans | dict2items | rejectattr('value.name', 'equalto', 'MGMT') | map(attribute='key') | join(' ') }}"
     # 5-minute deploy timer; pass -e ops_runner_auto_apply=false to stop it.
     ops_runner_auto_apply: true
     # Provider version pinned by the repository's lock file.
@@ -166,7 +167,8 @@
           PVE_URL={{ homelab.proxmox.base_url }}
           OPNSENSE_URL={{ homelab.opnsense.base_url }}
           RUNNER_VM_ID={{ homelab.ops_runner.vm_id }}
-          MGMT_VLAN={{ mgmt_vlan }}
+          AUTO_BRIDGE=vmbr0
+          AUTO_VLANS={{ auto_vlans }}
           ANSIBLE_TARGETS={{ managed_hosts | zip(managed_hosts | map('extract', hostvars, 'ansible_host')) | map('join', '=') | join(' ') }}
 
     - name: Install the operator SSH public key used for cloud-init

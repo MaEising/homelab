@@ -3,7 +3,7 @@ Description=ops-runner: reserve DHCP addresses of VMs created by the last deploy
 Wants=network-online.target
 After=network-online.target
 # Only after a deploy created VMs.
-ConditionPathExists=/var/lib/ops-runner/reserve/pending
+ConditionDirectoryNotEmpty=/var/lib/ops-runner/reserve/pending
 
 [Service]
 Type=oneshot

@@ -38,7 +38,7 @@ resource "proxmox_virtual_environment_vm" "ops_runner" {
     }
     user_account {
       username = "matthis"
-      keys     = [trimspace(file(pathexpand(var.admin_ssh_public_key_path)))]
+      keys     = [trimspace(var.admin_ssh_public_key)]
     }
   }
 

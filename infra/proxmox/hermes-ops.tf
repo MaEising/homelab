@@ -1,5 +1,5 @@
-variable "admin_ssh_public_key_path" {
-  description = "Path on the operator laptop to the public SSH key to be deployed."
+variable "admin_ssh_public_key" {
+  description = "Public SSH key for the cloud-init user (set by pve-tofu.sh and ops-runner)."
   type        = string
 }
 
@@ -36,7 +36,7 @@ resource "proxmox_virtual_environment_vm" "hermes_ops" {
     }
     user_account {
       username = "matthis"
-      keys     = [trimspace(file(pathexpand(var.admin_ssh_public_key_path)))]
+      keys     = [trimspace(var.admin_ssh_public_key)]
     }
   }
 

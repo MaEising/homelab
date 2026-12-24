@@ -25,7 +25,7 @@ STUBS = {
 echo "tofu $1" >> "$TRACE"
 if [ "$1" = plan ]; then
   { echo "token=$PROXMOX_VE_API_TOKEN"; echo "config=$TF_CLI_CONFIG_FILE"; echo "pg=$PG_CONN_STR"
-    echo "key=$TF_VAR_admin_ssh_public_key_path"; ls; cat ops_runner_override.tf; } > "$TRACE.plan"
+    echo "key=$TF_VAR_admin_ssh_public_key"; ls; cat ops_runner_override.tf; } > "$TRACE.plan"
   exit "$PLAN_STATUS"
 fi
 if [ "$1" = show ]; then
@@ -53,8 +53,9 @@ def git(*args, cwd=None):
                                    GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.test')).stdout.strip()
 
 
-def vm(vm_id, vlan=20, cores=2):
-    return {'vm_id': vm_id, 'cpu': [{'cores': cores}], 'network_device': [{'vlan_id': vlan, 'bridge': 'vmbr0'}]}
+def vm(vm_id, vlan=20, cores=2, **nic):
+    return {'vm_id': vm_id, 'cpu': [{'cores': cores}],
+            'network_device': [dict({'vlan_id': vlan, 'bridge': 'vmbr0', 'trunks': ''}, **nic)]}
 
 
 def vm_change(*actions, before=None, after=None, type_='proxmox_virtual_environment_vm', address=None):
@@ -69,7 +70,7 @@ class GateTests(unittest.TestCase):
             json.dump({'format_version': '1.2', 'resource_changes': list(changes)}, plan)
             plan.flush()
             result = subprocess.run(['python3', str(GATE), 'classify', plan.name], capture_output=True, text=True,
-                                    env=dict(os.environ, RUNNER_VM_ID='101', MGMT_VLAN='10'))
+                                    env=dict(os.environ, RUNNER_VM_ID='101', AUTO_BRIDGE='vmbr0', AUTO_VLANS='20 30'))
         return result.returncode, json.loads(result.stdout) if result.stdout else result.stderr
 
     def test_merge_approves_new_and_changed_vms(self):
@@ -91,6 +92,10 @@ class GateTests(unittest.TestCase):
             'management VLAN': vm_change('create', after=vm(102, vlan=10)),
             'leaving management VLAN': vm_change('update', before=vm(102, vlan=10), after=vm(102)),
             'unknown network': unknown,
+            'trunks': vm_change('create', after=vm(102, trunks='10')),
+            'other bridge': vm_change('create', after=vm(102, bridge='vmbr1')),
+            'unlisted VLAN': vm_change('create', after=vm(102, vlan=40)),
+            'forget': vm_change('forget', before=vm(102)),
         }
         for name, change in cases.items():
             with self.subTest(name):
@@ -133,6 +138,10 @@ class PolicyTests(unittest.TestCase):
             'remote state': {'main.tf': 'data "terraform_remote_state" "x" {\n  backend = "http"\n}\n'},
             'provider alias': {'extra.tf': 'provider "proxmox" {\n  alias    = "x"\n  endpoint = "https://example.test"\n}\n'},
             'provider settings': {'provider.tf': 'provider "proxmox" {\n  endpoint = "https://pve.example.test:8006"\n  ssh {\n    password = file("/x")\n  }\n}\n'},
+            'file function': {'main.tf': 'resource "proxmox_virtual_environment_vm" "x" {\n  description = file("/proc/self/environ")\n}\n'},
+            'file function variant': {'main.tf': 'locals {\n  x = filebase64 ("/run/credentials/x")\n}\n'},
+            'templatefile': {'main.tf': 'locals {\n  x = templatefile("/etc/x", {})\n}\n'},
+            'provider function': {'main.tf': 'locals {\n  x = provider::proxmox::f()\n}\n'},
             'provider expression': {'provider.tf': 'provider "proxmox" {\n  endpoint = "https://${file("/x")}"\n}\n'},
             'comment before module': {'m.tf': '/**/ module "m" {\n  source = "git::https://example.test/m"\n}\n'},
             'comment before provisioner': {'main.tf': 'resource "terraform_data" "x" {\n  /**/ provisioner "local-exec" {\n    command = "id"\n  }\n}\n'},
@@ -176,6 +185,8 @@ class RunnerTests(unittest.TestCase):
         self.creds.mkdir()
         (self.creds / 'proxmox-token').write_text(TOKEN + '\n')
         (self.creds / 'opnsense-api-key').write_text('k3y:s3cret\n')
+        admin_key = self.root / 'admin.pub'
+        admin_key.write_text('ssh-ed25519 AAAAtest admin\n')
         self.plan_json = self.root / 'plan.json'
         self.set_plan([])
         self.repo = self.root / 'origin'
@@ -185,10 +196,10 @@ class RunnerTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}', TRACE=str(self.trace),
                         STATE_DIR=str(self.state), REPO_URL=str(self.repo), CREDENTIALS_DIRECTORY=str(self.creds),
                         PVE_URL='https://pve.runner.test:8006', OPNSENSE_URL='https://192.0.2.1',
-                        TOFU_CONFIG='/etc/ops-runner/tofurc', ADMIN_SSH_PUBLIC_KEY='/etc/ops-runner/admin_ssh.pub',
+                        TOFU_CONFIG='/etc/ops-runner/tofurc', ADMIN_SSH_PUBLIC_KEY=str(admin_key),
                         POLICY=str(policy), ANSIBLE_TARGETS='host-a=192.0.2.20', PLAN_STATUS='0', CURL_STATUS='0',
                         GATE=str(GATE), APPROVALS_DIR=str(self.approvals), DHCP_HOOK=str(hook),
-                        RUNNER_VM_ID='101', MGMT_VLAN='10', PLAN_JSON=str(self.plan_json),
+                        RUNNER_VM_ID='101', AUTO_BRIDGE='vmbr0', AUTO_VLANS='20 30', PLAN_JSON=str(self.plan_json),
                         APPLY_STATUS='0', HOOK_STATUS='0')
 
     def tearDown(self):
@@ -222,7 +233,7 @@ class RunnerTests(unittest.TestCase):
         self.assertIn(f'token={TOKEN}', seen)
         self.assertIn('config=/etc/ops-runner/tofurc', seen)
         self.assertIn('pg=host=/var/run/postgresql dbname=tofu_state user=tofu sslmode=disable', seen)
-        self.assertIn('key=/etc/ops-runner/admin_ssh.pub', seen)
+        self.assertIn('key=ssh-ed25519 AAAAtest admin', seen)
         self.assertIn('backend "pg" {}', seen)
         self.assertIn('endpoint = "https://pve.runner.test:8006"', seen)
         self.assertEqual((self.state / 'last-plan').read_text().split()[1:], [head, '0'])
@@ -297,25 +308,39 @@ class RunnerTests(unittest.TestCase):
         self.assertIn(f'ops-runner: {head}: applied', result.stdout)
         self.assertIn('tofu apply', self.trace.read_text())
         self.assertEqual((self.state / 'deployed-commit').read_text().strip(), head)
-        self.assertEqual((self.state / 'reserve/pending').read_text().strip(), head)
+        job = self.state / 'reserve/pending' / head
+        self.assertTrue((job / 'plan.json').exists() and (job / 'state.json').exists())
         again = self.deploy(PLAN_STATUS='2')
         self.assertEqual(again.returncode, 0)
         self.assertEqual(self.trace.read_text().count('tofu apply'), 1)
 
         reserved = self.run_runner('reserve')
         self.assertEqual(reserved.returncode, 0, reserved.stderr)
-        self.assertIn(f'--plan-json {self.state}/reserve/plan.json --state-json {self.state}/reserve/state.json'
+        self.assertIn(f'--plan-json {job}/plan.json --state-json {job}/state.json'
                       ' key=k3y secret=s3cret', self.trace.read_text())
-        self.assertFalse((self.state / 'reserve/pending').exists())
+        self.assertFalse(job.exists())
         self.assertEqual(self.run_runner('reserve').returncode, 0)
+        self.assertEqual(self.trace.read_text().count('hook '), 1)
 
-    def test_reservation_failure_keeps_the_job(self):
-        (self.state / 'reserve').mkdir()
-        (self.state / 'reserve/pending').write_text('c\n')
+    def test_reservation_failure_parks_the_job_without_retry(self):
+        commit = 'a' * 40
+        (self.state / 'reserve/pending' / commit).mkdir(parents=True)
         result = self.run_runner('reserve', HOOK_STATUS='1')
         self.assertEqual(result.returncode, 1)
-        self.assertIn('VM provisioned, reservation not confirmed', result.stderr)
-        self.assertTrue((self.state / 'reserve/pending').exists())
+        self.assertIn(f'reservation not confirmed; retry: sudo ops-runner-gate retry {commit}', result.stderr)
+        self.assertTrue((self.state / 'reserve/failed' / commit).is_dir())
+        self.assertEqual(list((self.state / 'reserve/pending').iterdir()), [])
+        self.trace.write_text('')
+        self.assertEqual(self.run_runner('reserve').returncode, 0)
+        self.assertEqual(self.trace.read_text(), '')
+
+    def test_partial_apply_still_queues_the_reservation(self):
+        self.set_plan([vm_change('create', after=vm(102))])
+        head = git('rev-parse', 'HEAD', cwd=self.repo)
+        result = self.deploy(PLAN_STATUS='2', APPLY_STATUS='1')
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue((self.state / 'reserve/pending' / head).is_dir())
+        self.assertEqual((self.state / 'failed-commit').read_text().strip(), head)
 
     def test_held_changes_wait_for_exact_approval(self):
         self.set_plan([vm_change('delete', before=vm(102))])

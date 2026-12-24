@@ -46,7 +46,7 @@ resource "proxmox_virtual_environment_vm" "replace_with_resource_label" { # REQU
     }
     user_account {
       username = "matthis"
-      keys     = [trimspace(file(pathexpand(var.admin_ssh_public_key_path)))]
+      keys     = [trimspace(var.admin_ssh_public_key)]
     }
   }
 

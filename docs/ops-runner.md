@@ -4,9 +4,11 @@ The runner applies `origin/main` with its own credentials: merging to `main` app
 
 Every 5 minutes `ops-runner-deploy.timer` plans the newest `main` commit once and:
 
-- applies it if it only creates or changes Proxmox VMs, then reserves the DHCP addresses of new VMs
-- holds it for `sudo ops-runner-gate approve <commit>` if it deletes or replaces anything, touches other resource types, the management VLAN (or untagged NICs), or the runner's own VM
-- does not retry a commit whose plan or apply failed
+- applies it if it only creates or changes Proxmox VMs with NICs on `vmbr0` in a non-management VLAN without trunks, then reserves the DHCP addresses of new VMs
+- holds everything else (delete, replace, other resource types, other networks, the runner's own VM) for `sudo ops-runner-gate approve <commit>`
+- does not retry a failed plan, apply, or reservation on its own
+
+The input policy rejects functions that read local files, so commit HCL cannot copy runner secrets into a VM.
 
 Hosts: **jukebox** = your controller, **pve** = Proxmox shell, **runner** = `ssh matthis@10.10.20.170`.
 
@@ -107,13 +109,13 @@ Done when the last line is `ops-runner: <commit>: No changes`.
 
 ## 10. Protect `main` (GitHub)
 
-Repository → Settings → Rules → new branch ruleset for `main`: require a pull request before merging, block force pushes and deletions, no bypass.
+Repository → Settings → Rules → new branch ruleset for `main`: require a pull request before merging, block force pushes and deletions, no bypass. Private repositories need a paid plan for this.
 
 ## 11. Write access in Proxmox (pve)
 
 ```bash
-pveum role add OpsRunnerApply --privs 'VM.Allocate VM.Audit VM.Config.CDROM VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType VM.Config.Memory VM.Config.Network VM.Config.Options VM.GuestAgent.Audit VM.PowerMgmt Datastore.AllocateSpace Datastore.Audit SDN.Use Pool.Allocate'
-for p in /pool/iac /storage/local /storage/local-lvm /sdn/zones/localnetwork; do
+pveum role add OpsRunnerApply --privs 'VM.Allocate VM.Audit VM.Config.CDROM VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType VM.Config.Memory VM.Config.Network VM.Config.Options VM.GuestAgent.Audit VM.PowerMgmt Datastore.AllocateSpace Datastore.Audit SDN.Use'
+for p in /pool/iac /storage/local-lvm /sdn/zones/localnetwork/vmbr0/20 /sdn/zones/localnetwork/vmbr0/30; do
   pveum acl modify "$p" --users ops-runner@pve --roles OpsRunnerApply
   pveum acl modify "$p" --tokens 'ops-runner@pve!runner' --roles OpsRunnerApply
 done
@@ -133,19 +135,20 @@ read -rp 'Key: ' k && read -rsp 'Secret: ' s && printf '%s:%s\n' "$k" "$s" | sud
 
 Delete the downloaded key file.
 
-## 13. Install the deploy logic (jukebox, `ansible/`)
+## 13. Install the deploy logic (jukebox, `ansible/`, after merging this change)
 
 ```bash
-ansible-playbook ops-runner.yml -e opnsense_ca_file=$HOME/opnsense-ca.pem -e ops_runner_auto_apply=false
+git pull --ff-only && ansible-playbook ops-runner.yml -e opnsense_ca_file=$HOME/opnsense-ca.pem -e ops_runner_auto_apply=false
 ```
 
-On the runner, deploy the current `main` once by hand:
+On the runner, plan first; deploy by hand only if the plan shows `No changes`:
 
 ```bash
-sudo systemctl start ops-runner-deploy.service; journalctl -u ops-runner-deploy.service -n 20 -o cat --no-pager
+sudo systemctl start ops-runner-plan.service; journalctl -u ops-runner-plan.service -n 5 -o cat --no-pager
+sudo systemctl start ops-runner-deploy.service; journalctl -u ops-runner-deploy.service -n 5 -o cat --no-pager
 ```
 
-Expected: `ops-runner: <commit>: No changes`.
+Expected both times: `ops-runner: <commit>: No changes`.
 
 ## 14. Switch on automatic deploys (jukebox, `ansible/`)
 
@@ -157,10 +160,12 @@ ansible-playbook ops-runner.yml -e opnsense_ca_file=$HOME/opnsense-ca.pem
 
 ```bash
 journalctl -u ops-runner-deploy.service -u ops-runner-reserve.service -n 40 -o cat --no-pager   # what happened
-sudo ops-runner-gate approve <commit>                                                         # apply held changes
-sudo systemctl start ops-runner-reserve.service                                               # retry a DHCP reservation
-sudo rm /var/lib/ops-runner/failed-commit && sudo systemctl start ops-runner-deploy.service    # retry a failed commit
+sudo ops-runner-gate approve <commit>   # apply held changes
+sudo ops-runner-gate retry <commit>     # after fixing the cause: retry a failed deploy or DHCP reservation
 ```
+
+- A failed reservation leaves the VM running without a reserved address. Typical causes: OPNsense key, or a VLAN without `dhcp_range` in `config/homelab.json`.
+- Moving an existing VM to another VLAN does not move its reservation: `./pve-tofu.sh reserve <resource>` on jukebox.
 
 ## Files
 
