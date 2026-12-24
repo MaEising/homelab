@@ -41,7 +41,7 @@
     quiz_don_hostname: quizdon.splitpack.de
     quiz_don_archive: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/quiz-don/quiz-don-server.tar.gz"
     # Bitwarden item whose password field holds the Cloudflare tunnel token.
-    quiz_don_tunnel_item: REPLACE_WITH_BITWARDEN_ITEM_ID
+    quiz_don_tunnel_item: cf69b92e-6d25-4754-94c5-18d18f8ddeb9
   pre_tasks:
     - name: Require an unlocked Bitwarden session on the controller
       ansible.builtin.assert:
