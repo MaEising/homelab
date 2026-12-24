@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Privileged ops-runner logic. ansible/ops-runner.yml installs it from a reviewed
+# commit. It reads only infra/proxmox from the processed commit and never runs
+# scripts from it. Start it through systemd so credentials stay out of the
+# runner account: ops-runner-check.service, ops-runner-plan.service (which
+# first runs ops-runner-fetch.service).
+set -euo pipefail
+umask 077
+export LC_ALL=C
+
+: "${STATE_DIR:?}" "${REPO_URL:?}" "${PVE_URL:?}" "${OPNSENSE_URL:?}"
+PG_CONN_STR=${PG_CONN_STR:-host=/var/run/postgresql dbname=tofu_state user=tofu sslmode=disable}
+TOFU_CONFIG=${TOFU_CONFIG:-/etc/ops-runner/tofurc}
+ADMIN_SSH_PUBLIC_KEY=${ADMIN_SSH_PUBLIC_KEY:-/etc/ops-runner/admin_ssh.pub}
+POLICY=${POLICY:-/usr/local/lib/ops-runner/ops-runner-policy}
+ANSIBLE_TARGETS=${ANSIBLE_TARGETS:-}
+REPO="$STATE_DIR/homelab.git"
+
+ssh_opts="-F /dev/null -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes -o IdentityAgent=none"
+ssh_opts+=" -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$STATE_DIR/.ssh/known_hosts"
+export GIT_SSH_VARIANT=ssh
+export GIT_SSH_COMMAND="ssh $ssh_opts -i $STATE_DIR/.ssh/github_homelab"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
+# Never run repository hooks or helpers configured inside the bare repository.
+git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.sshCommand="$GIT_SSH_COMMAND" "$@"; }
+
+proxmox_token() {
+  local token
+  : "${CREDENTIALS_DIRECTORY:?Start through systemd, e.g. systemctl start ops-runner-plan.service}"
+  token=$(<"$CREDENTIALS_DIRECTORY/proxmox-token")
+  if [[ ! $token =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+![A-Za-z0-9._-]+=[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
+    printf 'proxmox-token: expected USER@REALM!TOKENID=UUID\n' >&2
+    return 1
+  fi
+  printf '%s' "$token"
+}
+
+# Proxmox API GET; the token goes to curl on stdin, never on the command line.
+pve_get() {
+  printf 'header = "Authorization: PVEAPIToken=%s"\n' "$1" |
+    curl -sS --fail --max-time 10 --config - "$PVE_URL/api2/json/$2"
+}
+
+check() {
+  local failed=0 host out rc token name ip
+  report() {
+    if [[ $1 == 0 ]]; then printf 'OK    %s%s\n' "$2" "${3:+ ($3)}"
+    else printf 'FAIL  %s%s\n' "$2" "${3:+: $3}"; failed=1; fi
+  }
+  host=${PVE_URL#https://}; host=${host%%[:/]*}
+
+  out=$(getent ahostsv4 "$host" | awk 'NR == 1 { print $1 }') || true
+  rc=0; [[ -n $out ]] || rc=1
+  report "$rc" "DNS $host" "$out"
+
+  rc=0; token=$(proxmox_token 2>&1) || rc=$?
+  if [[ $rc == 0 ]]; then
+    rc=0; out=$(pve_get "$token" version 2>&1 |
+      python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["version"])' 2>&1) || rc=$?
+    report "$rc" 'Proxmox TLS and token' "${out//$'\n'/ }"
+    rc=0; out=$(pve_get "$token" 'cluster/resources?type=vm' 2>&1 |
+      python3 -c 'import json, sys; print(len(json.load(sys.stdin)["data"]), "VMs visible")' 2>&1) || rc=$?
+    report "$rc" 'Proxmox read access' "${out//$'\n'/ }"
+  else
+    report 1 'Proxmox token' "$token"
+  fi
+  unset token
+
+  rc=0; out=$(curl -sS --max-time 10 -o /dev/null -w 'HTTP %{http_code}' "$OPNSENSE_URL/" 2>&1) || rc=$?
+  report "$rc" "OPNsense TLS $OPNSENSE_URL" "${out//$'\n'/ }"
+
+  rc=0; out=$(git ls-remote --exit-code "$REPO_URL" refs/heads/main 2>&1) || rc=$?
+  report "$rc" 'GitHub read access' "${out:0:12}"
+
+  rc=0; out=$(psql "$PG_CONN_STR" -XAtqc 'select 1' 2>&1) || rc=$?
+  [[ $out == 1 ]] || rc=1
+  report "$rc" 'OpenTofu state database' "${out//$'\n'/ }"
+
+  for target in $ANSIBLE_TARGETS; do
+    name=${target%%=*}; ip=${target#*=}
+    rc=0
+    # shellcheck disable=SC2086 # ssh_opts is a fixed option list without spaces in values
+    out=$(ssh $ssh_opts -i "$STATE_DIR/.ssh/ansible" "ansible-runner@$ip" sudo -n true 2>&1) || rc=$?
+    report "$rc" "Ansible access $name ($ip)" "${out//$'\n'/ }"
+  done
+  return "$failed"
+}
+
+# Runs without the Proxmox token: only this step talks to GitHub.
+fetch() {
+  local commit
+  [[ -d $REPO ]] || git init -q --bare "$REPO"
+  git -C "$REPO" fetch -q --no-tags --prune "$REPO_URL" '+refs/heads/main:refs/remotes/origin/main'
+  commit=$(git -C "$REPO" rev-parse --verify 'refs/remotes/origin/main^{commit}')
+  printf '%s\n' "$commit" > "$STATE_DIR/fetched-commit"
+  printf 'ops-runner: fetched %s\n' "$commit"
+}
+
+# Runs without SSH keys and without internet access (see the systemd unit).
+plan() {
+  local commit run rc token
+  commit=$(<"$STATE_DIR/fetched-commit")
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] || { printf 'ops-runner: no fetched commit\n' >&2; return 1; }
+  [[ $(git -C "$REPO" rev-parse --verify 'refs/remotes/origin/main^{commit}') == "$commit" ]]
+  run=$(mktemp -d "$STATE_DIR/runs/$commit.XXXXXX")
+  # shellcheck disable=SC2064 # expand now: the path is fixed for this run
+  trap "rm -rf -- '$run'" EXIT
+  git -C "$REPO" archive "$commit" infra/proxmox | tar -x -C "$run"
+  cd "$run/infra/proxmox"
+
+  if ! "$POLICY" .; then
+    printf 'ops-runner: %s: rejected by policy\n' "$commit" >&2
+    return 1
+  fi
+  # The runner, not the commit, decides where state and the Proxmox API live.
+  printf 'terraform {\n  backend "pg" {}\n}\n\nprovider "proxmox" {\n  endpoint = "%s"\n}\n' "$PVE_URL" > ops_runner_override.tf
+
+  token=$(proxmox_token)
+  export PROXMOX_VE_API_TOKEN=$token PG_CONN_STR
+  unset token
+  export TF_CLI_CONFIG_FILE=$TOFU_CONFIG TF_DATA_DIR="$run/.terraform" TF_IN_AUTOMATION=1 TF_INPUT=0
+  export TF_VAR_admin_ssh_public_key_path=$ADMIN_SSH_PUBLIC_KEY
+  tofu init -input=false -lockfile=readonly -no-color
+  [[ ! -e $TF_DATA_DIR/modules ]] || { printf 'ops-runner: modules are not allowed\n' >&2; return 1; }
+  rc=0
+  tofu plan -input=false -lock-timeout=120s -detailed-exitcode -no-color -out="$run/plan.tfplan" || rc=$?
+  printf '%s %s %s\n' "$(date -Is)" "$commit" "$rc" > "$STATE_DIR/last-plan"
+  case $rc in
+    0) printf 'ops-runner: %s: No changes\n' "$commit" ;;
+    2) printf 'ops-runner: %s: changes planned, not applied\n' "$commit" ;;
+    *) printf 'ops-runner: %s: plan failed\n' "$commit" >&2 ;;
+  esac
+  return "$rc"
+}
+
+case ${1:-} in
+  check) check ;;
+  fetch) fetch ;;
+  plan) plan ;;
+  *) printf 'Usage: %s check|fetch|plan\n' "$0" >&2; exit 2 ;;
+esac

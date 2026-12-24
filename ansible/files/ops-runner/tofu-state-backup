@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Daily dump of the shared OpenTofu state database; keeps 30 days.
+set -euo pipefail
+umask 077
+dir=/var/backups/tofu-state
+file="$dir/tofu_state-$(date +%F).sql.gz"
+runuser -u postgres -- pg_dump --no-owner tofu_state | gzip > "$file.tmp"
+mv -- "$file.tmp" "$file"
+find "$dir" -name 'tofu_state-*.sql.gz' -mtime +30 -delete

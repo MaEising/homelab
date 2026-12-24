@@ -1,6 +1,7 @@
 {
   "proxmox":  { "base_url": "https://pve.schmeisinger.de:8006" },
   "opnsense": { "base_url": "https://10.10.10.1" },
+  "ops_runner": { "ssh": "matthis@10.10.20.170" },
   "vlans": {
     "10": { "name": "MGMT",    "dhcp_range": ["10.10.10.100", "10.10.10.200"] },
     "20": { "name": "DIENSTE", "dhcp_range": ["10.10.20.100", "10.10.20.200"] },

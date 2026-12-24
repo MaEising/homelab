@@ -1,0 +1,27 @@
+[Unit]
+Description=ops-runner: plan origin/main with OpenTofu, no apply
+Requires=ops-runner-fetch.service
+Wants=network-online.target
+After=network-online.target postgresql.service ops-runner-fetch.service
+
+[Service]
+Type=oneshot
+User=opsrunner
+Group=opsrunner
+EnvironmentFile=/etc/ops-runner/runner.env
+LoadCredential=proxmox-token:/etc/ops-runner/proxmox-token
+ExecStart=/usr/local/lib/ops-runner/ops-runner plan
+# Exit code 2 means "changes planned" and is reported in the journal.
+SuccessExitStatus=2
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ReadWritePaths=/var/lib/ops-runner
+# Commit HCL runs here: no SSH keys, no write access to what the fetch step
+# uses, and network only to the Proxmox API that ansible/ops-runner.yml pins in
+# a drop-in (with its own hosts file, so no DNS is needed).
+InaccessiblePaths=/var/lib/ops-runner/.ssh
+ReadOnlyPaths=/var/lib/ops-runner/homelab.git /var/lib/ops-runner/fetched-commit
+IPAddressDeny=any

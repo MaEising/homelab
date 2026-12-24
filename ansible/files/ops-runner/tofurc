@@ -1,0 +1,8 @@
+# OpenTofu CLI configuration for ops-runner: providers come only from the local
+# mirror that ansible/ops-runner.yml fills with the pinned Proxmox provider.
+provider_installation {
+  filesystem_mirror {
+    path    = "/usr/local/share/ops-runner/providers"
+    include = ["registry.opentofu.org/bpg/proxmox"]
+  }
+}

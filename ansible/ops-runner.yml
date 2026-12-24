@@ -1,0 +1,363 @@
+---
+- name: Bootstrap the ops-runner
+  hosts: ops-runner
+  gather_facts: false
+  become: true
+  vars:
+    tofu_version: 1.13.11
+    tofu_sha256: 3bbd03884e96daa05e11c94ae3d785ba4506d945993c636868eb9b847e3298ba
+    postgresql_version: 17
+    runner_user: opsrunner
+    runner_home: /var/lib/ops-runner
+    operator_user: matthis
+    repo_url: ssh://git@ssh.github.com:443/MaEising/homelab.git
+    github_host_key: '[ssh.github.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
+    # Files on the controller.
+    pve_ca_file: /usr/local/share/ca-certificates/pve-root-ca.crt
+    # Optional PEM CA of the OPNsense web GUI certificate, if not publicly trusted.
+    opnsense_ca_file: ''
+    admin_ssh_public_key: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/id_ed25519_proxmox.pub"
+    homelab: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../infra/proxmox/config/homelab.json') | from_json }}"
+    pve_host: "{{ homelab.proxmox.base_url | urlsplit('hostname') }}"
+    # Provider version pinned by the repository's lock file.
+    proxmox_provider_version: >-
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../infra/proxmox/.terraform.lock.hcl')
+         | regex_search('provider "registry.opentofu.org/bpg/proxmox" \{\s+version\s+=\s+"([^"]+)"', '\1') | first }}
+    provider_mirror: /usr/local/share/ops-runner/providers
+    managed_hosts: "{{ groups['runner_managed'] | default([]) }}"
+    pg_conf: /etc/postgresql/{{ postgresql_version }}/main
+  tasks:
+    - name: Create the timesyncd configuration directory
+      ansible.builtin.file:
+        path: /etc/systemd/timesyncd.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Use OPNsense as the guest time server
+      ansible.builtin.copy:
+        dest: /etc/systemd/timesyncd.conf.d/90-homelab.conf
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          [Time]
+          NTP=
+          NTP=10.10.20.1
+          FallbackNTP=
+      notify: Restart systemd-timesyncd
+
+    - name: Install runner prerequisites
+      ansible.builtin.apt:
+        name: [acl, ca-certificates, curl, git, unzip, python3, postgresql, postgresql-client]
+        state: present
+        cache_valid_time: 3600
+
+    - name: Trust the Proxmox cluster CA
+      ansible.builtin.copy:
+        src: '{{ pve_ca_file }}'
+        dest: /usr/local/share/ca-certificates/pve-root-ca.crt
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Update CA certificates
+
+    - name: Trust the OPNsense CA
+      ansible.builtin.copy:
+        src: '{{ opnsense_ca_file }}'
+        dest: /usr/local/share/ca-certificates/opnsense-ca.crt
+        owner: root
+        group: root
+        mode: '0644'
+      when: opnsense_ca_file | length > 0
+      notify: Update CA certificates
+
+    - name: Download the pinned OpenTofu release and verify its checksum
+      ansible.builtin.get_url:
+        url: https://github.com/opentofu/opentofu/releases/download/v{{ tofu_version }}/tofu_{{ tofu_version }}_linux_amd64.zip
+        dest: /usr/local/share/tofu_{{ tofu_version }}_linux_amd64.zip
+        checksum: sha256:{{ tofu_sha256 }}
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Create the OpenTofu install directory
+      ansible.builtin.file:
+        path: /usr/local/lib/opentofu-{{ tofu_version }}
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Unpack OpenTofu
+      ansible.builtin.unarchive:
+        src: /usr/local/share/tofu_{{ tofu_version }}_linux_amd64.zip
+        dest: /usr/local/lib/opentofu-{{ tofu_version }}
+        remote_src: true
+        include: [tofu]
+        creates: /usr/local/lib/opentofu-{{ tofu_version }}/tofu
+
+    - name: Put OpenTofu on the PATH
+      ansible.builtin.file:
+        src: /usr/local/lib/opentofu-{{ tofu_version }}/tofu
+        dest: /usr/local/bin/tofu
+        state: link
+        force: true
+
+    - name: Create the runner account without a login shell or password
+      ansible.builtin.user:
+        name: '{{ runner_user }}'
+        system: true
+        home: '{{ runner_home }}'
+        create_home: true
+        shell: /usr/sbin/nologin
+        password_lock: true
+
+    - name: Create the runner directories
+      ansible.builtin.file:
+        path: '{{ item }}'
+        state: directory
+        owner: '{{ runner_user }}'
+        group: '{{ runner_user }}'
+        mode: '0700'
+      loop:
+        - '{{ runner_home }}'
+        - '{{ runner_home }}/.ssh'
+        - '{{ runner_home }}/runs'
+
+    - name: Generate the runner's own SSH keys on the runner
+      become_user: '{{ runner_user }}'
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, '', -C, 'ops-runner {{ item }}', -f, '{{ runner_home }}/.ssh/{{ item }}']
+        creates: '{{ runner_home }}/.ssh/{{ item }}'
+      loop: [github_homelab, ansible]
+
+    - name: Pin the GitHub SSH host key
+      ansible.builtin.lineinfile:
+        path: '{{ runner_home }}/.ssh/known_hosts'
+        line: '{{ github_host_key }}'
+        create: true
+        owner: '{{ runner_user }}'
+        group: '{{ runner_user }}'
+        mode: '0600'
+
+    - name: Create the runner configuration directory
+      ansible.builtin.file:
+        path: /etc/ops-runner
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Install the runner configuration
+      ansible.builtin.copy:
+        dest: /etc/ops-runner/runner.env
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          STATE_DIR={{ runner_home }}
+          REPO_URL={{ repo_url }}
+          PVE_URL={{ homelab.proxmox.base_url }}
+          OPNSENSE_URL={{ homelab.opnsense.base_url }}
+          ANSIBLE_TARGETS={{ managed_hosts | zip(managed_hosts | map('extract', hostvars, 'ansible_host')) | map('join', '=') | join(' ') }}
+
+    - name: Install the operator SSH public key used for cloud-init
+      ansible.builtin.copy:
+        src: '{{ admin_ssh_public_key }}'
+        dest: /etc/ops-runner/admin_ssh.pub
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Install the OpenTofu CLI configuration
+      ansible.builtin.copy:
+        src: files/ops-runner/tofurc
+        dest: /etc/ops-runner/tofurc
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Create the runner program directory
+      ansible.builtin.file:
+        path: /usr/local/lib/ops-runner
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Install the runner programs
+      ansible.builtin.copy:
+        src: files/ops-runner/{{ item }}
+        dest: /usr/local/lib/ops-runner/{{ item }}
+        owner: root
+        group: root
+        mode: '0755'
+      loop: [ops-runner, ops-runner-policy, tofu-state-backup]
+
+    - name: Create the provider mirror source directory
+      ansible.builtin.file:
+        path: /usr/local/share/ops-runner/provider-pin
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Pin the provider version for the mirror
+      ansible.builtin.copy:
+        dest: /usr/local/share/ops-runner/provider-pin/versions.tf
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          terraform {
+            required_providers {
+              proxmox = { source = "bpg/proxmox", version = "= {{ proxmox_provider_version }}" }
+            }
+          }
+
+    - name: Mirror the pinned provider for offline runs
+      ansible.builtin.command:
+        argv: [tofu, providers, mirror, -platform=linux_amd64, '{{ provider_mirror }}']
+        chdir: /usr/local/share/ops-runner/provider-pin
+        creates: '{{ provider_mirror }}/registry.opentofu.org/bpg/proxmox/terraform-provider-proxmox_{{ proxmox_provider_version }}_linux_amd64.zip'
+
+    - name: Resolve the Proxmox API address
+      ansible.builtin.command:
+        argv: [getent, ahostsv4, '{{ pve_host }}']
+      register: pve_address
+      changed_when: false
+      failed_when: pve_address.rc != 0 or pve_address.stdout | length == 0
+
+    - name: Pin the Proxmox API address for the plan unit
+      ansible.builtin.copy:
+        dest: /etc/ops-runner/hosts
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          127.0.0.1 localhost
+          {{ pve_address.stdout_lines[0].split()[0] }} {{ pve_host }}
+
+    - name: Create the plan unit drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/ops-runner-plan.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Allow the plan to reach only the Proxmox API
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/ops-runner-plan.service.d/network.conf
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          [Service]
+          IPAddressAllow={{ pve_address.stdout_lines[0].split()[0] }}
+          BindReadOnlyPaths=/etc/ops-runner/hosts:/etc/hosts
+      notify: Reload systemd
+
+    - name: Install the runner systemd units
+      ansible.builtin.copy:
+        src: files/ops-runner/{{ item }}
+        dest: /etc/systemd/system/{{ item }}
+        owner: root
+        group: root
+        mode: '0644'
+      loop: [ops-runner-check.service, ops-runner-fetch.service, ops-runner-plan.service, tofu-state-backup.service, tofu-state-backup.timer]
+      notify: Reload systemd
+
+    - name: Check the PostgreSQL cluster directory
+      ansible.builtin.stat:
+        path: '{{ pg_conf }}/pg_hba.conf'
+      register: pg_hba
+
+    - name: Require the expected PostgreSQL version
+      ansible.builtin.assert:
+        that: pg_hba.stat.exists
+        fail_msg: 'Expected {{ pg_conf }}; set postgresql_version to the installed major version.'
+
+    - name: Map the runner and operator accounts to the state database role
+      ansible.builtin.lineinfile:
+        path: '{{ pg_conf }}/pg_ident.conf'
+        line: 'tofu  {{ item }}  tofu'
+      loop: ['{{ runner_user }}', '{{ operator_user }}']
+      notify: Reload PostgreSQL
+
+    - name: Allow only mapped local accounts to use the state database
+      ansible.builtin.lineinfile:
+        path: '{{ pg_conf }}/pg_hba.conf'
+        line: 'local   tofu_state      tofu                                    peer map=tofu'
+        insertbefore: '^local\s+all\s+all\s'
+        firstmatch: true
+      notify: Reload PostgreSQL
+
+    - name: Keep PostgreSQL running
+      ansible.builtin.systemd_service:
+        name: postgresql.service
+        enabled: true
+        state: started
+
+    - name: Create the state database role and database
+      become_user: postgres
+      ansible.builtin.command:
+        argv: [psql, -X, -v, ON_ERROR_STOP=1, -f, '-']
+        stdin: |
+          SELECT 'CREATE ROLE tofu LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'tofu')\gexec
+          SELECT 'CREATE DATABASE tofu_state OWNER tofu' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'tofu_state')\gexec
+          REVOKE ALL ON DATABASE tofu_state FROM PUBLIC;
+      register: pg_setup
+      changed_when: pg_setup.stdout is search('CREATE (ROLE|DATABASE)')
+
+    - name: Create the state backup directory
+      ansible.builtin.file:
+        path: /var/backups/tofu-state
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Apply pending handler changes
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable the daily state backup
+      ansible.builtin.systemd_service:
+        name: tofu-state-backup.timer
+        enabled: true
+        state: started
+
+    - name: Read the runner's public keys
+      ansible.builtin.slurp:
+        src: '{{ runner_home }}/.ssh/{{ item }}.pub'
+      loop: [github_homelab, ansible]
+      register: runner_keys
+
+    - name: Show the public keys to register
+      ansible.builtin.debug:
+        msg: '{{ item.item }}: {{ item.content | b64decode | trim }}'
+      loop: '{{ runner_keys.results }}'
+      loop_control:
+        label: '{{ item.item }}'
+
+  handlers:
+    - name: Restart systemd-timesyncd
+      ansible.builtin.systemd_service:
+        name: systemd-timesyncd.service
+        state: restarted
+
+    - name: Update CA certificates
+      ansible.builtin.command:
+        argv: [update-ca-certificates]
+      changed_when: true
+
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    - name: Reload PostgreSQL
+      ansible.builtin.systemd_service:
+        name: postgresql.service
+        state: reloaded

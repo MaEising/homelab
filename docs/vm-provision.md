@@ -1,6 +1,7 @@
 # Provision a Proxmox VM
 
 All commands run in `~/git/homelab/infra/proxmox`.
+The OpenTofu state lives on ops-runner (see `docs/ops-runner.md`); `pve-tofu.sh` reaches it over SSH as `ops_runner.ssh` from `config/homelab.json`.
 
 ## One-time setup
 
@@ -28,17 +29,17 @@ If the OPNsense certificate does not cover `10.10.10.1`, set its DNS name as `op
 The VM exists. Do not rerun apply. Fix the reported error, then run the printed retry command:
 
 ```bash
-./dhcp_post_hook.py proxmox_virtual_environment_vm.<label>
+./pve-tofu.sh reserve proxmox_virtual_environment_vm.<label>
 ```
 
-Add `--dry-run` to see the address without writing to OPNsense.
+Add `--dry-run` before the address to see it without writing to OPNsense.
 
 ## Files
 
 - `templates/vm.tf.example` — VM template.
 - `<vm-name>.tf` — one managed VM.
-- `config/homelab.json` — endpoints and DHCP range per VLAN.
+- `config/homelab.json` — endpoints, ops-runner SSH target, and DHCP range per VLAN.
 - `.env.example` — template for `.env` (OPNsense API credentials).
-- `pve-tofu.sh` — runs OpenTofu with the Proxmox token from Bitwarden, then the DHCP reservation.
+- `pve-tofu.sh` — `plan`, `apply`, `init`, `reserve`: runs OpenTofu against the shared state with the Proxmox token from Bitwarden, then the DHCP reservation.
 - `dhcp_post_hook.py` — DHCP reservation in OPNsense Dnsmasq.
 - `provider.tf`, `versions.tf`, `.terraform.lock.hcl` — provider configuration and versions.

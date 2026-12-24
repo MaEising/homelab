@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Reject OpenTofu input that could escape the runner's fixed settings.
+
+Usage: ops-runner-policy DIR  (DIR = infra/proxmox from the processed commit)
+The runner adds its own backend and provider settings afterwards, so the
+commit may only use plain resources for the pinned Proxmox provider.
+The checks are deliberately word-based and fail closed: a banned word in a
+comment or string is rejected too.
+"""
+
+from pathlib import Path
+import re
+import sys
+
+BANNED_NAMES = re.compile(r'(\.tofu|\.tofu\.json|\.tf\.json|\.tfvars|\.tfvars\.json)$|override')
+# Block comments can hide a block start from line-based checks.
+BLOCK_COMMENT = '/*'
+BANNED_WORDS = re.compile(
+    r'\b(module|provisioner|connection|encryption|key_provider|terraform_remote_state|alias)\b|\bcloud\s*\{')
+BACKEND = re.compile(r'\bbackend\b')
+ALLOWED_BACKEND = re.compile(r'[ \t]*backend[ \t]+"pg"[ \t]*\{[ \t]*\}[ \t]*')
+PROVIDER = re.compile(r'\bprovider\b')
+PROVIDER_FILE = re.compile(r'\s*provider\s+"proxmox"\s*\{\s*endpoint\s*=\s*"[^"$%{}\\]*"\s*\}\s*')
+
+
+def problems(root):
+    found = []
+    for path in sorted(root.iterdir()):
+        if path.is_file() and BANNED_NAMES.search(path.name):
+            found.append(f'{path.name}: file type not allowed')
+    providers = 0
+    for path in sorted(root.glob('*.tf')):
+        text = path.read_text()
+        if BLOCK_COMMENT in text:
+            found.append(f'{path.name}: block comments are not allowed')
+        for match in BANNED_WORDS.finditer(text):
+            found.append(f'{path.name}: "{match.group(0).rstrip("{ ").strip()}" is not allowed')
+        for line in text.splitlines():
+            if BACKEND.search(line) and not ALLOWED_BACKEND.fullmatch(line):
+                found.append(f'{path.name}: only `backend "pg" {{}}` is allowed')
+        count = len(PROVIDER.findall(text))
+        providers += count
+        if count and (path.name != 'provider.tf' or not PROVIDER_FILE.fullmatch(text)):
+            found.append(f'{path.name}: only provider.tf with a single endpoint setting may configure the provider')
+    if providers != 1:
+        found.append(f'expected exactly one provider block, found {providers}')
+    return found
+
+
+def main():
+    if len(sys.argv) != 2:
+        print(__doc__.strip().splitlines()[2], file=sys.stderr)
+        return 2
+    found = problems(Path(sys.argv[1]))
+    for problem in found:
+        print(f'policy: {problem}', file=sys.stderr)
+    return 1 if found else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
