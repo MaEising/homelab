@@ -310,6 +310,39 @@ class RunTests(unittest.TestCase):
             hook.preflight('plan')
 
 
+class RequestTests(unittest.TestCase):
+    def sent(self, body):
+        router = hook.Router('https://router.invalid', {'OPNSENSE_API_KEY': 'k', 'OPNSENSE_API_SECRET': 's'})
+        seen = []
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_open(req, timeout):
+            seen.append(req)
+            return Response(b'{"status": "ok"}')
+
+        with patch.object(router.client, 'open', side_effect=fake_open):
+            router.request('/x', body)
+        return seen[0]
+
+    def test_get_has_no_content_type(self):
+        req = self.sent(None)
+        self.assertEqual(req.get_method(), 'GET')
+        self.assertIsNone(req.get_header('Content-type'))
+        self.assertIsNone(req.data)
+
+    def test_post_sends_json(self):
+        req = self.sent({'a': 1})
+        self.assertEqual(req.get_method(), 'POST')
+        self.assertEqual(req.get_header('Content-type'), 'application/json')
+        self.assertEqual(json.loads(req.data), {'a': 1})
+
+
 class CredentialTests(unittest.TestCase):
     def load(self, text, mode=0o600, environ=None):
         with tempfile.TemporaryDirectory() as root:
