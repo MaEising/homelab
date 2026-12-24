@@ -14,13 +14,6 @@ resource "proxmox_virtual_environment_vm" "ops_runner" {
     }
   }
 
-  agent {
-    enabled = true
-    wait_for_ip {
-      ipv4 = true
-    }
-  }
-
   operating_system { type = "l26" }
   cpu { cores = 2 }
   memory { dedicated = 4096 }
