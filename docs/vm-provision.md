@@ -9,7 +9,7 @@ The OpenTofu state lives on ops-runner (see `docs/ops-runner.md`); `pve-tofu.sh`
 install -m 600 .env.example .env   # then fill in the values
 ```
 
-If the OPNsense certificate does not cover `10.10.10.1`, set its DNS name as `opnsense.base_url` in `config/homelab.json`.
+`opnsense.base_url` in `config/homelab.json` uses the name from the OPNsense web certificate; jukebox must resolve it and trust that certificate.
 
 ## New VM
 

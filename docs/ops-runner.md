@@ -22,10 +22,10 @@ Run all following steps from this `main` checkout.
 
 ## 1. Network (OPNsense UI)
 
-1. DNS override: `pve.schmeisinger.de` → management IP of pve.
+1. Unbound host overrides: `pve.schmeisinger.de` → management IP of pve, `OPNsense.internal` → `10.10.10.1`.
 2. Firewall rules on DIENSTE, source `10.10.20.170/32`:
    - TCP 8006 to pve
-   - TCP 443 to OPNsense (`opnsense.base_url`)
+   - TCP 443 to `10.10.10.1` (OPNsense)
    - if outbound traffic is restricted: HTTPS to Debian mirrors, `github.com`, `registry.opentofu.org`, TCP 443 to `ssh.github.com`, NTP to `10.10.20.1`
 
 ## 2. Proxmox token (pve)
@@ -36,21 +36,24 @@ Proxmox VE 9 (`pveversion`); on 8 replace `VM.GuestAgent.Audit` with `VM.Monitor
 pveum user add ops-runner@pve --comment 'ops-runner automation'
 pveum role add OpsRunnerPlan --privs 'VM.Audit VM.GuestAgent.Audit Datastore.Audit Pool.Audit Sys.Audit SDN.Audit'
 pveum acl modify / --users ops-runner@pve --roles OpsRunnerPlan
-pveum user token add ops-runner@pve runner --privsep 1
+pveum user token add ops-runner@pve runner --privsep 1 --output-format json
 pveum acl modify / --tokens 'ops-runner@pve!runner' --roles OpsRunnerPlan
 ```
 
-Keep the printed secret for step 5.
+Keep `value` from the JSON for step 5.
 
 ## 3. Bootstrap (jukebox, `ansible/`)
 
-Uses the pve CA at `/usr/local/share/ca-certificates/pve-root-ca.crt` on jukebox.
+Needs on jukebox:
+
+- pve CA at `/usr/local/share/ca-certificates/pve-root-ca.crt`
+- OPNsense web certificate at `~/opnsense-ca.pem`: System → Trust → Certificates → web GUI certificate → download → **Certificate** (not PKCS12, it contains the private key)
 
 ```bash
-ansible-playbook ops-runner.yml
+ansible-playbook ops-runner.yml -e opnsense_ca_file=$HOME/opnsense-ca.pem
 ```
 
-If the OPNsense certificate is not publicly trusted, add `-e opnsense_ca_file=/path/to/opnsense-ca.pem`. The last task prints the runner's public keys.
+The last task prints the runner's public keys.
 
 ## 4. Git read access (GitHub)
 
