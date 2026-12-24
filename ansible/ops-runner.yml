@@ -19,6 +19,10 @@
     admin_ssh_public_key: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/id_ed25519_proxmox.pub"
     homelab: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../infra/proxmox/config/homelab.json') | from_json }}"
     pve_host: "{{ homelab.proxmox.base_url | urlsplit('hostname') }}"
+    opnsense_host: "{{ homelab.opnsense.base_url | urlsplit('hostname') }}"
+    mgmt_vlan: "{{ homelab.vlans | dict2items | selectattr('value.name', 'equalto', 'MGMT') | map(attribute='key') | first }}"
+    # 5-minute deploy timer; pass -e ops_runner_auto_apply=false to stop it.
+    ops_runner_auto_apply: true
     # Provider version pinned by the repository's lock file.
     proxmox_provider_version: >-
       {{ lookup('ansible.builtin.file', playbook_dir ~ '/../infra/proxmox/.terraform.lock.hcl')
@@ -161,6 +165,8 @@
           REPO_URL={{ repo_url }}
           PVE_URL={{ homelab.proxmox.base_url }}
           OPNSENSE_URL={{ homelab.opnsense.base_url }}
+          RUNNER_VM_ID={{ homelab.ops_runner.vm_id }}
+          MGMT_VLAN={{ mgmt_vlan }}
           ANSIBLE_TARGETS={{ managed_hosts | zip(managed_hosts | map('extract', hostvars, 'ansible_host')) | map('join', '=') | join(' ') }}
 
     - name: Install the operator SSH public key used for cloud-init
@@ -194,7 +200,41 @@
         owner: root
         group: root
         mode: '0755'
-      loop: [ops-runner, ops-runner-policy, tofu-state-backup]
+      loop: [ops-runner, ops-runner-policy, ops-runner-gate, tofu-state-backup]
+
+    - name: Put the approval command on root's PATH
+      ansible.builtin.file:
+        src: /usr/local/lib/ops-runner/ops-runner-gate
+        dest: /usr/local/sbin/ops-runner-gate
+        state: link
+
+    - name: Create the approval directory (root writes, runner reads)
+      ansible.builtin.file:
+        path: /etc/ops-runner/approvals
+        state: directory
+        owner: root
+        group: '{{ runner_user }}'
+        mode: '0750'
+
+    - name: Create the DHCP hook directories
+      ansible.builtin.file:
+        path: '{{ item }}'
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      loop: [/usr/local/lib/ops-runner/dhcp, /usr/local/lib/ops-runner/dhcp/config]
+
+    - name: Install the DHCP hook from this checkout
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/../infra/proxmox/{{ item.src }}'
+        dest: /usr/local/lib/ops-runner/dhcp/{{ item.src }}
+        owner: root
+        group: root
+        mode: '{{ item.mode }}'
+      loop:
+        - {src: dhcp_post_hook.py, mode: '0755'}
+        - {src: config/homelab.json, mode: '0644'}
 
     - name: Create the provider mirror source directory
       ansible.builtin.file:
@@ -230,7 +270,14 @@
       changed_when: false
       failed_when: pve_address.rc != 0 or pve_address.stdout | length == 0
 
-    - name: Pin the Proxmox API address for the plan unit
+    - name: Resolve the OPNsense API address
+      ansible.builtin.command:
+        argv: [getent, ahostsv4, '{{ opnsense_host }}']
+      register: opnsense_address
+      changed_when: false
+      failed_when: opnsense_address.rc != 0 or opnsense_address.stdout | length == 0
+
+    - name: Pin the API addresses for the sandboxed units
       ansible.builtin.copy:
         dest: /etc/ops-runner/hosts
         owner: root
@@ -239,25 +286,33 @@
         content: |
           127.0.0.1 localhost
           {{ pve_address.stdout_lines[0].split()[0] }} {{ pve_host }}
+          {{ opnsense_address.stdout_lines[0].split()[0] }} {{ opnsense_host }}
 
-    - name: Create the plan unit drop-in directory
+    - name: Create the sandboxed unit drop-in directories
       ansible.builtin.file:
-        path: /etc/systemd/system/ops-runner-plan.service.d
+        path: /etc/systemd/system/{{ item }}.service.d
         state: directory
         owner: root
         group: root
         mode: '0755'
+      loop: [ops-runner-plan, ops-runner-deploy, ops-runner-reserve]
 
-    - name: Allow the plan to reach only the Proxmox API
+    - name: Allow plan and deploy to reach only the Proxmox API, the reservation only OPNsense
       ansible.builtin.copy:
-        dest: /etc/systemd/system/ops-runner-plan.service.d/network.conf
+        dest: /etc/systemd/system/{{ item.unit }}.service.d/network.conf
         owner: root
         group: root
         mode: '0644'
         content: |
           [Service]
-          IPAddressAllow={{ pve_address.stdout_lines[0].split()[0] }}
+          IPAddressAllow={{ item.address.stdout_lines[0].split()[0] }}
           BindReadOnlyPaths=/etc/ops-runner/hosts:/etc/hosts
+      loop:
+        - {unit: ops-runner-plan, address: '{{ pve_address }}'}
+        - {unit: ops-runner-deploy, address: '{{ pve_address }}'}
+        - {unit: ops-runner-reserve, address: '{{ opnsense_address }}'}
+      loop_control:
+        label: '{{ item.unit }}'
       notify: Reload systemd
 
     - name: Install the runner systemd units
@@ -267,7 +322,15 @@
         owner: root
         group: root
         mode: '0644'
-      loop: [ops-runner-check.service, ops-runner-fetch.service, ops-runner-plan.service, tofu-state-backup.service, tofu-state-backup.timer]
+      loop:
+        - ops-runner-check.service
+        - ops-runner-fetch.service
+        - ops-runner-plan.service
+        - ops-runner-deploy.service
+        - ops-runner-deploy.timer
+        - ops-runner-reserve.service
+        - tofu-state-backup.service
+        - tofu-state-backup.timer
       notify: Reload systemd
 
     - name: Check the PostgreSQL cluster directory
@@ -328,6 +391,12 @@
         name: tofu-state-backup.timer
         enabled: true
         state: started
+
+    - name: Switch automatic deploys on or off
+      ansible.builtin.systemd_service:
+        name: ops-runner-deploy.timer
+        enabled: '{{ ops_runner_auto_apply | bool }}'
+        state: "{{ 'started' if ops_runner_auto_apply | bool else 'stopped' }}"
 
     - name: Read the runner's public keys
       ansible.builtin.slurp:
