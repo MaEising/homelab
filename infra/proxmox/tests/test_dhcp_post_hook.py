@@ -27,12 +27,12 @@ def lease(ip='192.0.2.11', mac=OWN):
     return dict(address=ip, hwaddr=mac, expire=0, if_name='opt1', client_id='*')
 
 
-def host(ip, mac):
-    return dict(ip=ip, hwaddr=mac, client_id='', ignore='0')
+def host(ip, mac, name='', uuid='00000000-0000-0000-0000-000000000001'):
+    return dict(uuid=uuid, ip=ip, hwaddr=mac, client_id='', ignore='0', host=name)
 
 
-def vm_values(nics=(('dhcp', 20, OWN),), started=True, vm_id=101):
-    return dict(vm_id=vm_id, started=started,
+def vm_values(nics=(('dhcp', 20, OWN),), started=True, vm_id=101, name='fixture-vm'):
+    return dict(vm_id=vm_id, started=started, name=name,
                 network_device=[dict(enabled=True, disconnected=False, vlan_id=vlan, mac_address=mac)
                                 for _, vlan, mac in nics],
                 initialization=[dict(ip_config=[dict(ipv4=[dict(address=addr)]) for addr, _, _ in nics])])
@@ -58,9 +58,13 @@ class Router:
             raise hook.HookError('API unavailable')
         return self.ifaces[:]
 
-    def add(self, mac, ip):
+    def add(self, mac, ip, name=None):
         self.writes.append(('add', mac, str(ip)))
-        self.hosts.append(host(str(ip), mac))
+        self.hosts.append(host(str(ip), mac, name or '', f'00000000-0000-0000-0000-{len(self.hosts) + 100:012d}'))
+
+    def delete(self, uuid):
+        self.writes.append(('delete', uuid))
+        self.hosts = [row for row in self.hosts if row['uuid'] != uuid]
 
     def activate(self):
         self.writes.append(('activate',))
@@ -105,8 +109,8 @@ class AllocationTests(unittest.TestCase):
     def test_lease_racing_save_prevents_activation(self):
         self.router.hosts.append(host('192.0.2.11', OTHER))
         add = self.router.add
-        def racing_add(mac, ip):
-            add(mac, ip)
+        def racing_add(mac, ip, **kw):
+            add(mac, ip, **kw)
             self.router.leases.append(lease(str(ip), OTHER))
         with patch.object(self.router, 'add', side_effect=racing_add), self.assertRaises(hook.HookError):
             self.reserve()
@@ -114,8 +118,8 @@ class AllocationTests(unittest.TestCase):
 
     def test_service_stopping_during_save_prevents_activation(self):
         add = self.router.add
-        def stop_after_add(mac, ip):
-            add(mac, ip)
+        def stop_after_add(mac, ip, **kw):
+            add(mac, ip, **kw)
             self.router.running = False
         with patch.object(self.router, 'add', side_effect=stop_after_add), self.assertRaises(hook.HookError):
             self.reserve()
@@ -124,8 +128,8 @@ class AllocationTests(unittest.TestCase):
     def test_client_id_rule_racing_save_prevents_activation(self):
         self.router.leases[0]['client_id'] = '01:02:00:00:00:00:01'
         add = self.router.add
-        def racing_add(mac, ip):
-            add(mac, ip)
+        def racing_add(mac, ip, **kw):
+            add(mac, ip, **kw)
             self.router.hosts.append(dict(host('192.0.2.12', ''), client_id=self.router.leases[0]['client_id']))
         with patch.object(self.router, 'add', side_effect=racing_add), self.assertRaises(hook.HookError):
             self.reserve()
@@ -219,7 +223,7 @@ class TargetTests(unittest.TestCase):
 
     def test_only_dhcp_nics_with_their_mac_and_vlan(self):
         values = vm_values((('10.0.0.5/24', 99, OTHER), ('dhcp', 20, OWN)))
-        self.assertEqual(hook.dhcp_targets(VM, values, VLANS), [hook.Target(VM, 101, 1, 20, OWN)])
+        self.assertEqual(hook.dhcp_targets(VM, values, VLANS), [hook.Target(VM, 101, 1, 20, OWN, 'fixture-vm')])
 
     def test_stopped_vm_has_no_targets(self):
         self.assertEqual(hook.dhcp_targets(VM, vm_values(started=False), VLANS), [])
@@ -336,11 +340,111 @@ class RequestTests(unittest.TestCase):
         self.assertIsNone(req.get_header('Content-type'))
         self.assertIsNone(req.data)
 
+    def test_add_sends_hostname_only_when_given(self):
+        for name, expected in (('vm-a', {'hwaddr': OWN, 'ip': '192.0.2.11', 'host': 'vm-a'}),
+                               (None, {'hwaddr': OWN, 'ip': '192.0.2.11'})):
+            router = hook.Router('https://router.invalid', {'OPNSENSE_API_KEY': 'k', 'OPNSENSE_API_SECRET': 's'})
+            seen = []
+            with patch.object(router, 'request', side_effect=lambda path, body=None, **kw: seen.append((path, body)) or {'result': 'saved', 'uuid': 'u'}):
+                router.add(OWN, ipaddress.IPv4Address('192.0.2.11'), name=name)
+            self.assertEqual(seen, [('/settings/add_host', {'host': expected})])
+
+    def test_delete_checks_uuid_and_result(self):
+        router = hook.Router('https://router.invalid', {'OPNSENSE_API_KEY': 'k', 'OPNSENSE_API_SECRET': 's'})
+        with patch.object(router, 'request', return_value={'result': 'deleted'}) as request:
+            router.delete('00000000-0000-0000-0000-000000000001')
+        request.assert_called_once_with('/settings/del_host/00000000-0000-0000-0000-000000000001', {})
+        with self.assertRaises(hook.HookError):
+            router.delete('../settings/set')
+        with patch.object(router, 'request', return_value={'result': 'failed'}), self.assertRaises(hook.HookError):
+            router.delete('00000000-0000-0000-0000-000000000001')
+
     def test_post_sends_json(self):
         req = self.sent({'a': 1})
         self.assertEqual(req.get_method(), 'POST')
         self.assertEqual(req.get_header('Content-type'), 'application/json')
         self.assertEqual(json.loads(req.data), {'a': 1})
+
+
+class NameAndReleaseTests(unittest.TestCase):
+    def setUp(self):
+        self.router = Router()
+
+    def test_reservation_carries_the_vm_name(self):
+        hook.reserve(self.router, SCOPE, OWN, False, name='fixture-vm')
+        self.assertEqual(self.router.hosts[-1]['host'], 'fixture-vm')
+
+    def test_only_valid_hostnames_are_used(self):
+        self.assertEqual(hook.hostname({'name': 'Backup-Worker'}), 'backup-worker')
+        for bad in ('bad_name', '-x', 'a' * 64, '', None, 'x.y'):
+            self.assertIsNone(hook.hostname({'name': bad}), bad)
+
+    def test_release_removes_own_reservation_once(self):
+        self.router.hosts = [host('192.0.2.11', OWN), host('192.0.2.12', OTHER, uuid='00000000-0000-0000-0000-000000000002')]
+        ips, status = hook.release(self.router, SCOPE, OWN, False)
+        self.assertEqual(([str(ip) for ip in ips], status), (['192.0.2.11'], 'removed'))
+        self.assertEqual(self.router.writes, [('delete', '00000000-0000-0000-0000-000000000001'), ('activate',)])
+        self.assertEqual([row['hwaddr'] for row in self.router.hosts], [OTHER])
+        self.assertEqual(hook.release(self.router, SCOPE, OWN, False)[1], 'no reservation')
+        self.assertEqual(len(self.router.writes), 2)
+
+    def test_release_never_touches_shared_or_foreign_rules(self):
+        for row in (host('192.0.2.11', f'{OWN},{OTHER}'), host('198.51.100.5', OWN), host('', OWN)):
+            self.router.hosts = [row]
+            with self.subTest(row=row), self.assertRaises(hook.HookError):
+                hook.release(self.router, SCOPE, OWN, False)
+            self.assertEqual(self.router.writes, [])
+
+    def test_dry_run_release_writes_nothing(self):
+        self.router.hosts = [host('192.0.2.11', OWN)]
+        self.assertEqual(hook.release(self.router, SCOPE, OWN, True)[1], 'dry run, not removed')
+        self.assertEqual(self.router.writes, [])
+
+    def run_plan(self, change, state_resources):
+        plan = {'format_version': '1.2', 'resource_changes': [change]}
+        state = {'format_version': '1.0', 'values': {'root_module': {'resources': state_resources}}}
+        out, err = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for name, data in (('plan.json', plan), ('state.json', state)):
+                path = os.path.join(tmp, name)
+                with open(path, 'w') as file:
+                    json.dump(data, file)
+                paths.append(path)
+            with patch.dict(os.environ, HOME=tmp), \
+                    patch.object(sys, 'argv', ['hook', '--plan-json', paths[0], '--state-json', paths[1]]), \
+                    patch.object(hook, 'load_config', return_value=('https://router.invalid', VLANS)), \
+                    patch.object(hook, 'load_credentials', return_value={}), \
+                    patch.object(hook, 'Router', return_value=self.router), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                status = hook.main()
+        return status, out.getvalue(), err.getvalue()
+
+    def test_deleted_vm_reservation_is_removed_after_apply(self):
+        self.router.hosts = [host('192.0.2.11', OWN)]
+        change = dict(address=VM, mode='managed', type=hook.VM_TYPE,
+                      change={'actions': ['delete'], 'before': vm_values(), 'after': None})
+        status, out, err = self.run_plan(change, [])
+        self.assertEqual(status, 0, err)
+        self.assertIn(f'{VM} (VM 101, net0): reservation 192.0.2.11 (removed)', out)
+        self.assertEqual(self.router.hosts, [])
+
+    def test_vm_still_in_state_after_failed_delete_keeps_its_reservation(self):
+        self.router.hosts = [host('192.0.2.11', OWN)]
+        change = dict(address=VM, mode='managed', type=hook.VM_TYPE,
+                      change={'actions': ['delete'], 'before': vm_values(), 'after': None})
+        status, _, _ = self.run_plan(change, [dict(address=VM, mode='managed', type=hook.VM_TYPE, values=vm_values())])
+        self.assertEqual(status, 0)
+        self.assertEqual(self.router.writes, [])
+
+    def test_replaced_vm_releases_old_nic_and_reserves_new_one_with_name(self):
+        self.router.hosts = [host('192.0.2.10', OTHER)]
+        self.router.leases = [lease('192.0.2.11', OWN)]
+        change = dict(address=VM, mode='managed', type=hook.VM_TYPE,
+                      change={'actions': ['delete', 'create'], 'before': vm_values(nics=(('dhcp', 20, OTHER),)), 'after': {}})
+        status, out, err = self.run_plan(change, [dict(address=VM, mode='managed', type=hook.VM_TYPE, values=vm_values())])
+        self.assertEqual(status, 0, err)
+        self.assertEqual([(r['hwaddr'], r['ip'], r['host']) for r in self.router.hosts], [(OWN, '192.0.2.11', 'fixture-vm')])
 
 
 class CredentialTests(unittest.TestCase):

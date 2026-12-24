@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Reserve the DHCP leases of Proxmox VMs in OPNsense Dnsmasq and print their IPv4 addresses.
 
-pve-tofu.sh runs this with --plan after every apply. It only handles VMs that the
-plan creates or replaces. Pass resource addresses instead to retry a reservation.
+pve-tofu.sh runs this with --plan after every apply. It reserves addresses for the
+VMs that the plan creates or replaces, named after the VM, and removes the
+reservations of VMs that it deletes. Pass resource addresses instead to retry a
+reservation.
 ops-runner passes --plan-json and --state-json from its apply instead.
 """
 
@@ -42,7 +44,8 @@ MAX_BODY = 16 * 1024 * 1024
 LEASE_ATTEMPTS = 36
 LEASE_INTERVAL = 5
 
-Target = namedtuple('Target', 'address vm_id nic vlan mac')
+Target = namedtuple('Target', 'address vm_id nic vlan mac name', defaults=(None,))
+HOSTNAME = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', re.ASCII)
 Scope = namedtuple('Scope', 'net interface router_ips pool')
 
 
@@ -138,10 +141,19 @@ class Router:
     def interfaces(self):
         return complete_rows(self.request('/overview/interfaces_info', namespace='interfaces'), 'interfaces')
 
-    def add(self, mac, ip):
-        result = self.request('/settings/add_host', {'host': {'hwaddr': mac, 'ip': str(ip)}})
+    def add(self, mac, ip, name=None):
+        entry = {'hwaddr': mac, 'ip': str(ip)}
+        if name:
+            entry['host'] = name
+        result = self.request('/settings/add_host', {'host': entry})
         if result.get('result') != 'saved' or not result.get('uuid'):
             raise HookError('Dnsmasq did not confirm saving the reservation')
+
+    def delete(self, uuid):
+        if not re.fullmatch(r'[0-9a-f-]{36}', uuid):
+            raise HookError('Invalid Dnsmasq host UUID')
+        if self.request(f'/settings/del_host/{uuid}', {}).get('result') != 'deleted':
+            raise HookError('Dnsmasq did not confirm deleting the reservation')
 
     def activate(self):
         if self.request('/service/reconfigure', {}).get('status') != 'ok':
@@ -215,6 +227,19 @@ def planned_vms(plan):
             and 'create' in change['change']['actions']}
 
 
+def deleted_vms(plan):
+    """Prior values of the VMs that this plan deletes or replaces."""
+    return {change['address']: change['change']['before']
+            for change in plan.get('resource_changes', [])
+            if change['mode'] == 'managed' and change['type'] == VM_TYPE
+            and 'delete' in change['change']['actions'] and change['change'].get('before')}
+
+
+def hostname(values):
+    name = str(values.get('name') or '').lower()
+    return name if HOSTNAME.fullmatch(name) else None
+
+
 def state_vms(state):
     vms = {}
     def walk(module):
@@ -244,8 +269,15 @@ def dhcp_targets(address, values, vlans, with_mac=True):
         if nic.get('enabled') is False or nic.get('disconnected'):
             raise HookError(f'{address} net{index}: NIC is disabled or disconnected')
         mac = mac_address(nic['mac_address']) if with_mac else None
-        targets.append(Target(address, values['vm_id'], index, vlan, mac))
+        targets.append(Target(address, values['vm_id'], index, vlan, mac, hostname(values)))
     return targets
+
+
+def released_targets(address, values, vlans):
+    """NICs of a deleted VM on a VLAN with a configured DHCP range."""
+    return [Target(address, values.get('vm_id'), index, nic['vlan_id'], mac_address(nic['mac_address']), None)
+            for index, nic in enumerate(values.get('network_device') or [])
+            if nic.get('vlan_id') in vlans and nic.get('mac_address')]
 
 
 @contextmanager
@@ -300,6 +332,38 @@ def read_hosts(api, scope):
     return hosts
 
 
+def owned_rows(api, scope, mac):
+    """Dnsmasq host rows that reserve an address in this scope for exactly this MAC."""
+    rows = []
+    for row in api.search('hosts'):
+        macs = {mac_address(m.strip()) for m in row['hwaddr'].split(',') if m.strip()}
+        if mac not in macs:
+            continue
+        ips = {ip_address(ip.strip()) for ip in row['ip'].split(',') if ip.strip()}
+        if macs != {mac} or not ips or not all(ip in scope.net for ip in ips):
+            raise HookError('A Dnsmasq rule for the MAC is not a plain reservation in this VLAN; not removing it')
+        rows.append((row['uuid'], sorted(ips)))
+    return rows
+
+
+def release(api, scope, mac, dry_run):
+    """Remove the reservations of a deleted NIC; return the released addresses and status."""
+    api.require_running()
+    rows = owned_rows(api, scope, mac)
+    released = [ip for _, ips in rows for ip in ips]
+    if not rows:
+        return released, 'no reservation'
+    if dry_run:
+        return released, 'dry run, not removed'
+    for uuid, _ in rows:
+        api.delete(uuid)
+    api.require_running()
+    if owned_rows(api, scope, mac):
+        raise HookError('Deleted reservation is still listed; not activating')
+    api.activate()
+    return released, 'removed'
+
+
 def reservation(hosts, leases, mac, client_id):
     owned = []
     for ips, macs, client, ignore in hosts:
@@ -351,7 +415,7 @@ def choice(api, scope, mac, final_check=False):
     raise HookError(f'DHCP range {start}-{end} is full')
 
 
-def reserve(api, scope, mac, dry_run):
+def reserve(api, scope, mac, dry_run, name=None):
     """Return (reserved or proposed IP, current lease IP or None, status)."""
     api.require_running()
     current = existing = candidate = None
@@ -375,7 +439,7 @@ def reserve(api, scope, mac, dry_run):
         return existing, current, 'unchanged'
     if candidate is None:
         raise HookError('The current lease disappeared during the final check')
-    api.add(mac, candidate)
+    api.add(mac, candidate, name=name)
     # A DHCP client can race the save. Do not activate if the new entry conflicts.
     api.require_running()
     saved_hosts = read_hosts(api, scope)
@@ -416,8 +480,10 @@ def preflight(plan_file):
         resolve_scope(api, vlan, vlans[vlan])
 
 
-def run(addresses, dry_run, retry_hint, state=None):
+def run(addresses, dry_run, retry_hint, state=None, deleted=None):
     url, vlans = load_config()
+    releases = [t for address, values in sorted((deleted or {}).items())
+                for t in released_targets(address, values, vlans)]
     vms = state_vms(state if state is not None else tofu_json())
     missing = [a for a in addresses if a not in vms]
     if missing:
@@ -428,27 +494,42 @@ def run(addresses, dry_run, retry_hint, state=None):
         if not found:
             print(f'{address}: no DHCP NIC on a started VM; nothing to reserve')
         targets += found
-    if not targets:
+    if not targets and not releases:
         return 0
     api = Router(url, load_credentials())
     scopes = {}
     failed = []
+    released_failed = []
+
+    def scope(vlan):
+        if vlan not in scopes:
+            scopes[vlan] = resolve_scope(api, vlan, vlans[vlan])
+        return scopes[vlan]
+
+    # Release first: a replaced VM may get its old address again.
+    for target in releases:
+        try:
+            with vlan_lock(target.vlan):
+                ips, status = release(api, scope(target.vlan), target.mac, dry_run)
+            shown = ', '.join(map(str, ips)) or '-'
+            print(f'{target.address} (VM {target.vm_id}, net{target.nic}): reservation {shown} ({status})')
+        except HookError as err:
+            print(f'{target.address} (VM {target.vm_id}, net{target.nic}): {err}', file=sys.stderr)
+            released_failed.append(target)
     for target in targets:
         try:
             with vlan_lock(target.vlan):
-                if target.vlan not in scopes:
-                    scopes[target.vlan] = resolve_scope(api, target.vlan, vlans[target.vlan])
-                report(target, *reserve(api, scopes[target.vlan], target.mac, dry_run))
+                report(target, *reserve(api, scope(target.vlan), target.mac, dry_run, name=target.name))
         except HookError as err:
             print(f'{target.address} (VM {target.vm_id}, net{target.nic}): {err}', file=sys.stderr)
             failed.append(target.address)
-    if failed:
-        if retry_hint:
-            print('Retry the reservation from infra/proxmox: ./pve-tofu.sh reserve '
-                  + ' '.join(dict.fromkeys(failed)), file=sys.stderr)
-        return 1
-    return 0
-
+    if retry_hint and released_failed:
+        print('Remove the reservations of the deleted NICs in OPNsense (Dnsmasq hosts): '
+              + ', '.join(t.mac for t in released_failed), file=sys.stderr)
+    if retry_hint and failed:
+        print('Retry the reservation from infra/proxmox: ./pve-tofu.sh reserve '
+              + ' '.join(dict.fromkeys(failed)), file=sys.stderr)
+    return 1 if failed or released_failed else 0
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -466,15 +547,20 @@ def main():
         parser.error('pass either --plan PLAN [--preflight] or one or more resource addresses')
     try:
         if args.plan_json:
-            # After a partial apply, only the VMs that exist in state.
-            state = json_file(args.state_json)
-            addresses = sorted(set(planned_vms(json_file(args.plan_json))) & set(state_vms(state)))
-            return run(addresses, args.dry_run, retry_hint=False, state=state)
+            # After a partial apply, only the VMs that exist in state, and only
+            # deleted VMs that are gone from it.
+            state, plan = json_file(args.state_json), json_file(args.plan_json)
+            present = set(state_vms(state))
+            deleted = {a: v for a, v in deleted_vms(plan).items() if a not in present or a in planned_vms(plan)}
+            addresses = sorted(set(planned_vms(plan)) & present)
+            return run(addresses, args.dry_run, retry_hint=False, state=state, deleted=deleted)
         if args.preflight:
             preflight(args.plan)
             return 0
-        addresses = sorted(planned_vms(tofu_json(args.plan))) if args.plan else list(dict.fromkeys(args.addresses))
-        return run(addresses, args.dry_run, retry_hint=True)
+        if args.plan:
+            plan = tofu_json(args.plan)
+            return run(sorted(planned_vms(plan)), args.dry_run, retry_hint=True, deleted=deleted_vms(plan))
+        return run(list(dict.fromkeys(args.addresses)), args.dry_run, retry_hint=True)
     except HookError as err:
         print(f'DHCP hook: {err}', file=sys.stderr)
     except (OSError, KeyError, TypeError, IndexError, ValueError, subprocess.SubprocessError):

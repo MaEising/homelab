@@ -24,7 +24,7 @@ install -m 600 .env.example .env   # then fill in the values
    set +x
    BW_SESSION=$(bw unlock --raw) && export BW_SESSION && ./pve-tofu.sh apply
    ```
-   The script reserves the DHCP lease of each new VM in OPNsense and prints its IPv4 address.
+   The script reserves the DHCP lease of each new VM in OPNsense under the VM name, removes the reservations of deleted VMs, and prints the IPv4 addresses.
 
 ## Exit code 3: reservation not confirmed
 

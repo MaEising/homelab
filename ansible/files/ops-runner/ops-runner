@@ -217,7 +217,8 @@ deploy() {
 
 queue_reservation() {
   local job="$STATE_DIR/reserve/pending/$commit"
-  python3 -c 'import json, sys; sys.exit(not any(c["type"] == "proxmox_virtual_environment_vm" and "create" in c["change"]["actions"] for c in json.load(open(sys.argv[1])).get("resource_changes", [])))' "$run/plan.json" || return 0
+  # Only plans that create, replace or delete VMs change DHCP reservations.
+  python3 -c 'import json, sys; sys.exit(not any(c["type"] == "proxmox_virtual_environment_vm" and {"create", "delete"} & set(c["change"]["actions"]) for c in json.load(open(sys.argv[1])).get("resource_changes", [])))' "$run/plan.json" || return 0
   mkdir -p "$job.tmp"
   install -m 600 "$run/plan.json" "$run/state.json" "$job.tmp/"
   mv -T -- "$job.tmp" "$job"
@@ -228,7 +229,7 @@ finish_deploy() {
   rm -f -- "$STATE_DIR/failed-commit" "$STATE_DIR/held/$commit.json"
 }
 
-# Reserve DHCP addresses for VMs created by deploys. Runs without the Proxmox
+# Update DHCP reservations for VMs created or deleted by deploys. Runs without the Proxmox
 # token and without commit content, with network only to OPNsense. A failed job
 # moves to reserve/failed and is only retried with `ops-runner-gate retry`.
 reserve() {
@@ -242,11 +243,11 @@ reserve() {
     if OPNSENSE_API_KEY=${key%%:*} OPNSENSE_API_SECRET=${key#*:} \
         python3 "$DHCP_HOOK" --plan-json "$job/plan.json" --state-json "$job/state.json"; then
       rm -rf -- "$job"
-      printf 'ops-runner: %s: DHCP reservations confirmed\n' "$commit"
+      printf 'ops-runner: %s: DHCP reservations updated\n' "$commit"
     else
       rm -rf -- "$STATE_DIR/reserve/failed/$commit"
       mv -T -- "$job" "$STATE_DIR/reserve/failed/$commit"
-      printf 'ops-runner: %s: VM provisioned, reservation not confirmed; retry: sudo ops-runner-gate retry %s\n' "$commit" "$commit" >&2
+      printf 'ops-runner: %s: VMs changed, DHCP reservations not confirmed; retry: sudo ops-runner-gate retry %s\n' "$commit" "$commit" >&2
       failed=1
     fi
   done
