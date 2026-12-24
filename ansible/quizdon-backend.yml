@@ -1,0 +1,200 @@
+---
+# QUIZ DON game server with its Cloudflare tunnel on quizdon-backend (VLAN 40).
+# The image is built on the controller from a quiz_don checkout and copied over,
+# so the VM needs no source code and no registry login. Nothing listens on the
+# VM: the tunnel connects out to Cloudflare. See docs/quizdon-backend.md.
+- name: Build the QUIZ DON server image on the controller
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    quiz_don_repo: "{{ lookup('ansible.builtin.env', 'HOME') }}/git/quiz_don"
+    quiz_don_image: quiz-don-server
+    quiz_don_archive: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/quiz-don/quiz-don-server.tar.gz"
+  tasks:
+    - name: Create the archive directory
+      ansible.builtin.file:
+        path: "{{ quiz_don_archive | dirname }}"
+        state: directory
+        mode: "0700"
+
+    - name: Build the image
+      ansible.builtin.command:
+        cmd: docker build -q -f deploy/Dockerfile -t {{ quiz_don_image }} .
+        chdir: "{{ quiz_don_repo }}"
+      changed_when: false
+
+    # gzip -n omits the timestamp: an unchanged image gives an unchanged archive,
+    # so the copy below only reports a change when the server changed.
+    - name: Pack the image
+      ansible.builtin.shell:
+        cmd: set -o pipefail && docker save {{ quiz_don_image }} | gzip -n > {{ quiz_don_archive }}
+        executable: /bin/bash
+      changed_when: false
+
+- name: Set up quizdon-backend
+  hosts: quiz_don
+  become: true
+  vars:
+    quiz_don_dir: /opt/quiz-don
+    quiz_don_repo: "{{ lookup('ansible.builtin.env', 'HOME') }}/git/quiz_don"
+    quiz_don_hostname: quizdon.splitpack.de
+    quiz_don_archive: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/quiz-don/quiz-don-server.tar.gz"
+    # From ansible/.env on the controller; never in Git.
+    quiz_don_tunnel_token: "{{ lookup('ansible.builtin.env', 'QUIZ_DON_TUNNEL_TOKEN') }}"
+  pre_tasks:
+    - name: Require the tunnel token
+      ansible.builtin.assert:
+        that: quiz_don_tunnel_token | length > 0 and not quiz_don_tunnel_token.startswith('replace-with-')
+        fail_msg: "Fill in ansible/.env and load it: set -a && . ./.env && set +a"
+        quiet: true
+
+  tasks:
+    # The sandbox firewall only allows time from the VLAN gateway (OPNsense).
+    - name: Create the timesyncd configuration directory
+      ansible.builtin.file:
+        path: /etc/systemd/timesyncd.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Use OPNsense as the time server
+      ansible.builtin.copy:
+        dest: /etc/systemd/timesyncd.conf.d/90-homelab.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Time]
+          NTP=
+          NTP={{ ansible_facts['default_ipv4']['gateway'] }}
+          FallbackNTP=
+      notify: Restart systemd-timesyncd
+
+    # The sandbox firewall allows HTTPS, not HTTP.
+    - name: Use the Debian mirrors over HTTPS
+      ansible.builtin.replace:
+        path: /etc/apt/sources.list.d/debian.sources
+        regexp: 'http://'
+        replace: 'https://'
+
+    - name: Install security updates automatically
+      ansible.builtin.apt:
+        name: [unattended-upgrades]
+        update_cache: true
+
+    - name: Enable the daily security update run
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    - name: Install the packages Docker's apt repository needs
+      ansible.builtin.apt:
+        name: [ca-certificates, curl]
+
+    - name: Add Docker's signing key
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/debian/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Add Docker's apt repository
+      ansible.builtin.deb822_repository:
+        name: docker
+        types: deb
+        uris: https://download.docker.com/linux/debian
+        suites: "{{ ansible_facts['distribution_release'] }}"
+        components: stable
+        signed_by: /etc/apt/keyrings/docker.asc
+
+    - name: Install Docker Engine with the Compose plugin
+      ansible.builtin.apt:
+        name: [docker-ce, docker-ce-cli, containerd.io, docker-compose-plugin]
+        update_cache: true
+
+    - name: Start Docker on boot
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Create the service directory
+      ansible.builtin.file:
+        path: "{{ quiz_don_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Copy the image archive
+      ansible.builtin.copy:
+        src: "{{ quiz_don_archive }}"
+        dest: "{{ quiz_don_dir }}/image.tar.gz"
+        owner: root
+        group: root
+        mode: "0600"
+      notify: Load the image
+
+    - name: Copy the Compose file
+      ansible.builtin.copy:
+        src: "{{ quiz_don_repo }}/deploy/compose.yml"
+        dest: "{{ quiz_don_dir }}/compose.yml"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Write the tunnel token
+      ansible.builtin.copy:
+        content: "TUNNEL_TOKEN={{ quiz_don_tunnel_token }}\n"
+        dest: "{{ quiz_don_dir }}/.env"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Load a new image before starting
+      ansible.builtin.meta: flush_handlers
+
+    # Recreates only containers whose image or configuration changed.
+    - name: Start server and tunnel
+      ansible.builtin.command:
+        cmd: docker compose up -d --wait
+        chdir: "{{ quiz_don_dir }}"
+      register: quiz_don_up
+      changed_when: "'Recreate' in quiz_don_up.stderr or 'Created' in quiz_don_up.stderr"
+
+    - name: Check that nothing on the VM publishes a port
+      ansible.builtin.command:
+        cmd: docker ps --format '{{ '{{' }}.Names{{ '}}' }} {{ '{{' }}.Ports{{ '}}' }}'
+      register: quiz_don_ports
+      changed_when: false
+      failed_when: quiz_don_ports.stdout is search('0\.0\.0\.0|\[::\]|->')
+
+    - name: Wait until the server answers on its public address
+      ansible.builtin.uri:
+        url: https://{{ quiz_don_hostname }}/health
+      register: quiz_don_health
+      until: quiz_don_health.status == 200
+      retries: 12
+      delay: 5
+      changed_when: false
+
+  handlers:
+    - name: Restart systemd-timesyncd
+      ansible.builtin.systemd_service:
+        name: systemd-timesyncd.service
+        state: restarted
+
+    - name: Load the image
+      ansible.builtin.shell:
+        cmd: set -o pipefail && gunzip -c {{ quiz_don_dir }}/image.tar.gz | docker load && docker image prune -f
+        executable: /bin/bash
+      changed_when: true
