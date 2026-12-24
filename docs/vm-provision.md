@@ -17,7 +17,9 @@ install -m 600 .env.example .env   # then fill in the values
    ```bash
    cp -i templates/vm.tf.example <vm-name>.tf
    ```
-2. Apply, review the plan, and confirm with `yes`:
+2. Open a pull request. After the merge, ops-runner applies it within 5 minutes and reserves the DHCP lease (`journalctl -u ops-runner-deploy.service -u ops-runner-reserve.service` on the runner shows the IPv4 address).
+
+   To apply from jukebox instead, review the plan and confirm with `yes`:
    ```bash
    set +x
    BW_SESSION=$(bw unlock --raw) && export BW_SESSION && ./pve-tofu.sh apply
