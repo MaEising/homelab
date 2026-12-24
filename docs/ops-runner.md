@@ -4,7 +4,7 @@ The runner applies `origin/main` with its own credentials: merging to `main` app
 
 Every 5 minutes `ops-runner-deploy.timer` plans the newest `main` commit once and:
 
-- applies it if it only creates or changes Proxmox VMs with NICs on `vmbr0` in a non-management VLAN without trunks, then reserves the DHCP addresses of new VMs
+- applies it if it only creates or changes Proxmox VMs with NICs on `vmbr0` in a non-management VLAN without trunks, then reserves the DHCP addresses of new VMs under the VM name and removes the reservations of deleted VMs
 - holds everything else (delete, replace, other resource types, other networks, the runner's own VM) for `sudo ops-runner-gate approve <commit>`
 - does not retry a failed plan, apply, or reservation on its own
 
@@ -153,7 +153,6 @@ sudo ops-runner-gate retry <commit>     # after fixing the cause: retry a failed
 
 - A failed reservation leaves the VM running without a reserved address. Typical causes: OPNsense key, or a VLAN without `dhcp_range` in `config/homelab.json`.
 - Moving an existing VM to another VLAN does not move its reservation: `./pve-tofu.sh reserve <resource>` on jukebox.
-- Deleting a VM keeps its reservation: remove it in OPNsense under Services → Dnsmasq DNS & DHCP → Hosts.
 
 ## Files
 

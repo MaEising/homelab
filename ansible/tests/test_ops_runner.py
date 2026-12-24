@@ -350,7 +350,7 @@ class RunnerTests(unittest.TestCase):
         (self.state / 'reserve/pending' / commit).mkdir(parents=True)
         result = self.run_runner('reserve', HOOK_STATUS='1')
         self.assertEqual(result.returncode, 1)
-        self.assertIn(f'reservation not confirmed; retry: sudo ops-runner-gate retry {commit}', result.stderr)
+        self.assertIn(f'DHCP reservations not confirmed; retry: sudo ops-runner-gate retry {commit}', result.stderr)
         self.assertTrue((self.state / 'reserve/failed' / commit).is_dir())
         self.assertEqual(list((self.state / 'reserve/pending').iterdir()), [])
         self.trace.write_text('')
@@ -389,6 +389,23 @@ class RunnerTests(unittest.TestCase):
         self.assertIn('applying approved changes', result.stdout)
         self.assertIn('tofu apply', self.trace.read_text())
         self.assertFalse(held.exists())
+
+    def test_approved_delete_queues_the_reservation_cleanup(self):
+        self.set_plan([vm_change('delete', before=vm(102))])
+        head = git('rev-parse', 'HEAD', cwd=self.repo)
+        self.assertEqual(self.deploy(PLAN_STATUS='2').returncode, 3)
+        held = self.state / 'held' / f'{head}.json'
+        digest = subprocess.run(['python3', '-c', f'import importlib.machinery as m, json; g = m.SourceFileLoader("g", "{GATE}").load_module(); print(g.digest(json.load(open("{held}"))))'],
+                                capture_output=True, text=True, check=True).stdout
+        (self.approvals / head).write_text(digest)
+        result = self.deploy(PLAN_STATUS='2')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.state / 'reserve/pending' / head).is_dir())
+
+    def test_vm_update_queues_no_reservation_job(self):
+        self.set_plan([vm_change('update', before=vm(102), after=vm(102, cores=4))])
+        self.assertEqual(self.deploy(PLAN_STATUS='2').returncode, 0)
+        self.assertFalse((self.state / 'reserve/pending').exists() and any((self.state / 'reserve/pending').iterdir()))
 
     def test_failed_apply_is_not_retried(self):
         self.set_plan([vm_change('update', before=vm(102), after=vm(102, cores=4))])
