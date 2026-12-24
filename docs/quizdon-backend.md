@@ -8,13 +8,20 @@ Only one tunnel connector per token: stop every other copy (laptop, Hetzner VPS)
 
 Needs Docker on jukebox (same CPU architecture as the VM) and a checkout of quiz_don at `~/git/quiz_don`, or pass `-e quiz_don_repo=<path>`.
 
-1. Once: `install -m 600 .env.example .env` and fill in the tunnel token.
-2. Check out the wanted quiz_don revision, then:
-   ```bash
-   set -a && . ./.env && set +a && ansible-playbook quizdon-backend.yml
-   ```
+The tunnel token is the password of the Bitwarden item `quiz_don_tunnel_item` in `ansible/quizdon-backend.yml`.
+
+Check out the wanted quiz_don revision, then:
+```bash
+set +x; BW_SESSION=$(bw unlock --raw) && export BW_SESSION && ansible-playbook quizdon-backend.yml
+```
 
 Done when the last task reports the health check as `ok`. The playbook also sets time from OPNsense, apt over HTTPS, daily security updates, and Docker from download.docker.com. Containers restart on boot (`restart: unless-stopped`).
+
+## Rotate the tunnel token
+
+1. Cloudflare Zero Trust → Networks → Tunnels → `quiz-don` → refresh the token.
+2. Put the new token into the Bitwarden item.
+3. Run the playbook again; it rewrites `/opt/quiz-don/.env` and recreates the tunnel container.
 
 ## On the VM
 

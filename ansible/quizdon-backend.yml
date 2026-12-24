@@ -40,13 +40,24 @@
     quiz_don_repo: "{{ lookup('ansible.builtin.env', 'HOME') }}/git/quiz_don"
     quiz_don_hostname: quizdon.splitpack.de
     quiz_don_archive: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/quiz-don/quiz-don-server.tar.gz"
-    # From ansible/.env on the controller; never in Git.
-    quiz_don_tunnel_token: "{{ lookup('ansible.builtin.env', 'QUIZ_DON_TUNNEL_TOKEN') }}"
+    # Bitwarden item whose password field holds the Cloudflare tunnel token.
+    quiz_don_tunnel_item: REPLACE_WITH_BITWARDEN_ITEM_ID
   pre_tasks:
+    - name: Require an unlocked Bitwarden session on the controller
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.env', 'BW_SESSION') | length > 0
+        fail_msg: "Unlock Bitwarden first: export BW_SESSION=$(bw unlock --raw)"
+        quiet: true
+
+    - name: Read the tunnel token from Bitwarden
+      ansible.builtin.set_fact:
+        quiz_don_tunnel_token: "{{ lookup('ansible.builtin.pipe', 'bw get password ' ~ (quiz_don_tunnel_item | quote) ~ ' --nointeraction') }}"
+      no_log: true
+
     - name: Require the tunnel token
       ansible.builtin.assert:
-        that: quiz_don_tunnel_token | length > 0 and not quiz_don_tunnel_token.startswith('replace-with-')
-        fail_msg: "Fill in ansible/.env and load it: set -a && . ./.env && set +a"
+        that: quiz_don_tunnel_token | length > 0
+        fail_msg: "The Bitwarden item {{ quiz_don_tunnel_item }} has an empty password field."
         quiet: true
 
   tasks:
