@@ -151,7 +151,7 @@
         argv: "{{ ['pvesh', 'set', '/cluster/backup/' ~ pve_backup_job] + pve_backup_job_args }}"
       when: pve_backup_job_exists and pve_backup_job_drift | length > 0
 
-    # Host configuration without secrets (/etc/pve/priv and *.key stay on pve).
+    # Host configuration without secrets (every priv directory, *.key and *.pw stay on pve).
     - name: Install the host configuration backup script
       tags: [host_config]
       ansible.builtin.copy:
@@ -170,7 +170,7 @@
           mkdir -p "$dir"
           file="$dir/pve-host-$(hostname)-$(date +%F).tar.gz"
           tar -czf "$file.tmp" -C / \
-            --exclude='etc/pve/priv' --exclude='etc/pve/.*' --exclude='*.key' \
+            --exclude='priv' --exclude='etc/pve/.*' --exclude='*.key' --exclude='*.pw' \
             etc/pve etc/network/interfaces etc/hosts etc/ssh/sshd_config.d
           mv -f -- "$file.tmp" "$file"
           find "$dir" -name 'pve-host-*.tar.gz' -mtime +30 -delete
