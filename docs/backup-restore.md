@@ -100,7 +100,7 @@ qm start 999 && sleep 90 && qm status 999 --verbose | grep -E '^(status|uptime)'
      qmrestore "$f" $id --storage local-lvm --pool iac && qm start $id
    done
    ```
-7. Tokens (secrets are not in the archive): list with `pveum user token list ops-runner@pve` and `pveum user token list opentofu@pve`; for each, `pveum user token remove <user> <name>`, then re-create it and its ACLs: [ops-runner.md](ops-runner.md) steps 2, 5 and 11 for `ops-runner@pve`; for `opentofu@pve`, the ACL lines for its token in `/root/restore/etc/pve/user.cfg`, secret into its Bitwarden item.
+7. Tokens (secrets are not in the archive): list with `pveum user token list ops-runner@pve` and `pveum user token list opentofu@pve`; for each, `pveum user token remove <user> <name>`, then re-create it and its ACLs: [ops-runner.md](ops-runner.md) steps 2, 5 and 10 for `ops-runner@pve`; for `opentofu@pve`, the ACL lines for its token in `/root/restore/etc/pve/user.cfg`, secret into its Bitwarden item; for `monitoring@pve`, remove the token and its Bitwarden item, then rerun `ansible-playbook monitoring.yml`.
 8. Debian cloud image to `local:import/debian-13-generic-amd64.qcow2` (needed for new VMs only).
 9. Check: runner `sudo systemctl start ops-runner-check.service` all OK; jukebox `./pve-tofu.sh plan` → `No changes`.
 

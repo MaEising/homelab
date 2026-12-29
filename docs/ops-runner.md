@@ -12,22 +12,6 @@ The input policy rejects functions that read local files, so commit HCL cannot c
 
 Hosts: **jukebox** = your controller, **pve** = Proxmox shell, **runner** = `ssh matthis@10.10.20.170`.
 
-## 0. Reserve the address, then merge (jukebox)
-
-On the current `main`, before pulling this change (`infra/proxmox`):
-
-```bash
-./dhcp_post_hook.py proxmox_virtual_environment_vm.ops_runner   # must print 10.10.20.170
-```
-
-Merge the PR, then:
-
-```bash
-cd ~/git/homelab && git restore infra/proxmox/ops-runner.tf && git pull --ff-only
-```
-
-Run all following steps from this `main` checkout.
-
 ## 1. Network (OPNsense UI)
 
 1. Unbound host overrides: `pve.schmeisinger.de` → management IP of pve, `OPNsense.internal` → `10.10.10.1`.
@@ -87,19 +71,7 @@ sudo systemctl start ops-runner-check.service; journalctl -u ops-runner-check.se
 
 All lines must start with `OK`.
 
-## 8. Move the state (jukebox, `infra/proxmox`)
-
-```bash
-ssh -i ~/.ssh/id_ed25519_proxmox -o IdentitiesOnly=yes matthis@10.10.20.170 true   # once: accept SHA256:80r7ivjCzLEky3cLnMvMuvk9XNwxBGiZEo/I2BzI7NQ
-eval "$(ssh-agent -s)" && ssh-add ~/.ssh/id_ed25519_proxmox   # pve-tofu.sh uses BatchMode
-mkdir -p ~/tofu-state-backup && install -m 600 terraform.tfstate ~/tofu-state-backup/terraform.tfstate.$(date +%F)
-./pve-tofu.sh init && mv terraform.tfstate* ~/tofu-state-backup/   # answer "yes" to copy the state
-set +x; BW_SESSION=$(bw unlock --raw) && export BW_SESSION && ./pve-tofu.sh plan
-```
-
-The plan must show `No changes`.
-
-## 9. Milestone (runner)
+## 8. Milestone (runner)
 
 ```bash
 sudo systemctl start ops-runner-plan.service; journalctl -u ops-runner-fetch.service -u ops-runner-plan.service -n 30 -o cat --no-pager
@@ -107,11 +79,11 @@ sudo systemctl start ops-runner-plan.service; journalctl -u ops-runner-fetch.ser
 
 Done when the last line is `ops-runner: <commit>: No changes`.
 
-## 10. Protect `main` (GitHub)
+## 9. Protect `main` (GitHub)
 
-Repository → Settings → Rules → new branch ruleset for `main`: require a pull request before merging, block force pushes and deletions, no bypass. Private repositories need a paid plan for this.
+Repository → Settings → Rules → new branch ruleset for `main`: require a pull request before merging, block force pushes and deletions, no bypass.
 
-## 11. Write access in Proxmox (pve)
+## 10. Write access in Proxmox (pve)
 
 ```bash
 pveum role add OpsRunnerApply --privs 'VM.Allocate VM.Audit VM.Config.CDROM VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType VM.Config.Memory VM.Config.Network VM.Config.Options VM.GuestAgent.Audit VM.PowerMgmt Datastore.AllocateSpace Datastore.Audit Pool.Audit SDN.Audit SDN.Use'
@@ -123,7 +95,7 @@ done
 
 These ACLs replace the read role on their paths, so the role repeats the audit privileges. `VM.Allocate` also allows deleting VMs in the pool; the runner's gate holds deletions for approval.
 
-## 12. OPNsense API key for DHCP reservations (OPNsense UI, runner)
+## 11. OPNsense API key for DHCP reservations (OPNsense UI, runner)
 
 1. System → Access → Users → add `ops-runner` (scrambled password) with the privileges *Status: Interfaces* and *Services: Dnsmasq DNS/DHCP*.
 2. In the user, create an API key; the browser downloads `key` and `secret`.
@@ -135,7 +107,7 @@ read -rp 'Key: ' k && read -rsp 'Secret: ' s && printf '%s:%s\n' "$k" "$s" | sud
 
 Delete the downloaded key file.
 
-## 13. Install the deploy logic (jukebox, `ansible/`, after merging this change)
+## 12. Install the deploy logic (jukebox, `ansible/`)
 
 ```bash
 git pull --ff-only && ansible-playbook ops-runner.yml -e opnsense_ca_file=$HOME/opnsense-ca.pem
