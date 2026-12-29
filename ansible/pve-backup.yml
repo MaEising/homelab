@@ -150,3 +150,68 @@
       ansible.builtin.command:
         argv: "{{ ['pvesh', 'set', '/cluster/backup/' ~ pve_backup_job] + pve_backup_job_args }}"
       when: pve_backup_job_exists and pve_backup_job_drift | length > 0
+
+    # Host configuration without secrets (/etc/pve/priv and *.key stay on pve).
+    - name: Install the host configuration backup script
+      tags: [host_config]
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/pve-host-config-backup
+        owner: root
+        group: root
+        mode: "0755"
+        content: |
+          #!/usr/bin/env bash
+          # Nightly archive of the pve host configuration (no secrets) on the backup share; keeps 30 days.
+          set -euo pipefail
+          umask 077
+          mnt=/mnt/pve/{{ pve_backup_storage }}
+          dir="$mnt/host"
+          mountpoint -q "$mnt" || { echo "$mnt is not mounted" >&2; exit 1; }
+          mkdir -p "$dir"
+          file="$dir/pve-host-$(hostname)-$(date +%F).tar.gz"
+          tar -czf "$file.tmp" -C / \
+            --exclude='etc/pve/priv' --exclude='etc/pve/.*' --exclude='*.key' \
+            etc/pve etc/network/interfaces etc/hosts etc/ssh/sshd_config.d
+          mv -f -- "$file.tmp" "$file"
+          find "$dir" -name 'pve-host-*.tar.gz' -mtime +30 -delete
+
+    - name: Install the host configuration backup service
+      tags: [host_config]
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/pve-host-config-backup.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Archive the pve host configuration to {{ pve_backup_storage }}
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/sbin/pve-host-config-backup
+
+    - name: Install the host configuration backup timer
+      tags: [host_config]
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/pve-host-config-backup.timer
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Nightly pve host configuration backup
+
+          [Timer]
+          OnCalendar=*-*-* 02:15
+          Persistent=true
+
+          [Install]
+          WantedBy=timers.target
+
+    - name: Enable the host configuration backup timer
+      tags: [host_config]
+      ansible.builtin.systemd_service:
+        name: pve-host-config-backup.timer
+        enabled: true
+        state: started
+        daemon_reload: true

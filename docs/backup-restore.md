@@ -8,6 +8,8 @@ VM IDs: 100 hermes-ops, 101 ops-runner, 102 quizdon-backend. All in pool `iac`.
 
 ```bash
 pvesm list nas-backup
+ls -l /mnt/pve/nas-backup/host/ | tail -n 3
+systemctl status pve-host-config-backup.service --no-pager | head -n 5
 pvesh get /nodes/pve/tasks --typefilter vzdump --limit 5 --output-format json-pretty | grep -E '"(starttime|status)"'
 ```
 - One file per VM and day; newest from last night.
@@ -77,23 +79,32 @@ qm start 999 && sleep 90 && qm status 999 --verbose | grep -E '^(status|uptime)'
 ## pve lost (disk or host)
 
 1. Install Proxmox VE 9: hostname `pve`, IP `10.10.10.10/24`, gateway `10.10.10.1`, storage `local-lvm`.
-2. Network: bridge `vmbr0` VLAN-aware, as before (not backed up; recreate by hand).
-3. Root SSH and the backup storage: [backup.md § Setup](backup.md#setup) steps 3 and 4 (the OPNsense rule and the NAS are unchanged).
-4. Pool:
+2. Root SSH and the backup storage: [backup.md § Setup](backup.md#setup) steps 3 and 4 (the OPNsense rule and the NAS are unchanged).
+3. Unpack the newest host configuration:
    ```bash
-   pvesh create /pools --poolid iac
+   f=$(ls /mnt/pve/nas-backup/host/pve-host-*.tar.gz | sort | tail -n1); mkdir -p /root/restore && tar -xzf "$f" -C /root/restore
    ```
-5. Restore all VMs, ops-runner first:
+4. Network (from the local console; check NIC names first with `ip -br link`):
+   ```bash
+   diff /etc/network/interfaces /root/restore/etc/network/interfaces
+   cp /root/restore/etc/network/interfaces /etc/network/interfaces && ifreload -a
+   ```
+5. Users, roles, ACLs and pools:
+   ```bash
+   cp /root/restore/etc/pve/user.cfg /etc/pve/user.cfg
+   ```
+6. Restore all VMs, ops-runner first:
    ```bash
    for id in 101 100 102; do
      f=$(pvesm list nas-backup --vmid $id | awk 'NR>1{print $1}' | sort | tail -n1)
      qmrestore "$f" $id --storage local-lvm --pool iac && qm start $id
    done
    ```
-6. Runner token and rights: [ops-runner.md](ops-runner.md) steps 2, 5 and 11 (new token secret).
-7. jukebox token `opentofu@pve` with its rights, secret into its Bitwarden item (not documented in the repo).
+7. Tokens (secrets are not in the archive): list with `pveum user token list ops-runner@pve` and `pveum user token list opentofu@pve`; for each, `pveum user token remove <user> <name>`, then re-create it and its ACLs: [ops-runner.md](ops-runner.md) steps 2, 5 and 11 for `ops-runner@pve`; for `opentofu@pve`, the ACL lines for its token in `/root/restore/etc/pve/user.cfg`, secret into its Bitwarden item.
 8. Debian cloud image to `local:import/debian-13-generic-amd64.qcow2` (needed for new VMs only).
 9. Check: runner `sudo systemctl start ops-runner-check.service` all OK; jukebox `./pve-tofu.sh plan` → `No changes`.
+
+Other files from the archive (`datacenter.cfg`, `sdn/`, `qemu-server/*.conf`): compare with `diff -r /root/restore/etc/pve /etc/pve` and copy what is missing.
 
 ## NAS lost
 

@@ -7,12 +7,13 @@ Restore and disaster recovery: [backup-restore.md](backup-restore.md).
 ```
 pve (10.10.10.10, MGMT)
   pvescheduler, job homelab-nightly, daily 02:30
+  pve-host-config-backup.timer, daily 02:15 -> host/
   vzdump --all, mode snapshot, zstd
   -> /mnt/pve/nas-backup (Proxmox storage nas-backup, CIFS)
   -> SMB 3.11, encrypted (mount option seal), user pve-backup
   -> OPNsense MGMT rule: 10.10.10.10 -> nas (10.10.20.30) TCP 445
 NAS (DS220+, 10.10.20.30, DIENSTE)
-  share pve-backup on volume1 (Btrfs), files in dump/
+  share pve-backup on volume1 (Btrfs), VM backups in dump/, host configuration in host/
   Snapshot Replication, daily 04:00, immutable, 7 days
 ```
 
@@ -21,10 +22,11 @@ NAS (DS220+, 10.10.20.30, DIENSTE)
 | Item | Where | Covered by |
 |---|---|---|
 | All VMs (new ones included, `--all`) | `pve-backup/dump/vzdump-qemu-<vmid>-<date>.vma.zst` (+ `.log`, `.notes`) | nightly job |
+| pve host configuration: `/etc/pve` (VM configs, users, roles, ACLs, pools, storage, jobs, SDN), `/etc/network/interfaces`, `/etc/hosts`, `/etc/ssh/sshd_config.d` | `pve-backup/host/pve-host-pve-<date>.tar.gz` (30 days) | `pve-host-config-backup.timer` |
 | OpenTofu state | inside VM 101: PostgreSQL `tofu_state` and daily dumps `/var/backups/tofu-state/tofu_state-<date>.sql.gz` (30 days) | backup of VM 101 |
 | Deleted or overwritten backup files | Btrfs snapshots of `pve-backup` | NAS, 7 days |
 
-Not covered: pve host configuration (`/etc/pve`: users, tokens, ACLs, pool `iac`; `/etc/network/interfaces`; ISO/import images in `local`), OPNsense configuration, NAS configuration, Vaultwarden (own backup), any copy outside the house.
+Not covered: secrets on pve (`/etc/pve/priv`: token secrets, passwords; `*.key`), ISO/import images in `local`, OPNsense configuration, NAS configuration, Vaultwarden (own backup), any copy outside the house.
 
 ## Backup mode
 
@@ -45,7 +47,7 @@ Not covered: pve host configuration (`/etc/pve`: users, tokens, ACLs, pool `iac`
 
 | What | Where |
 |---|---|
-| Storage `nas-backup` and job `homelab-nightly` | `ansible/pve-backup.yml` (host `pve` in `ansible/inventory.ini`) |
+| Storage `nas-backup`, job `homelab-nightly`, host configuration timer | `ansible/pve-backup.yml` (host `pve` in `ansible/inventory.ini`) |
 | SMB password | Bitwarden item `NAS pve-backup`; on pve in `/etc/pve/priv/storage/nas-backup.pw` |
 | Firewall rule | `docs/network-access.md` |
 | DSM settings | setup below (manual) |
