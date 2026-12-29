@@ -24,7 +24,6 @@
       compress: zstd
       enabled: 1
       repeat-missed: 1
-      notes-template: "{{ '{{guestname}}' }}"
   pre_tasks:
     - name: Require an unlocked Bitwarden session on the controller
       ansible.builtin.assert:

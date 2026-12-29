@@ -19,11 +19,21 @@ Every VM on pve is backed up nightly at 02:30 to the SMB share `pve-backup` on t
    - Control Panel → User → Create `pve-backup` with the password from Bitwarden: Read/Write on `pve-backup`, **No access** on every other shared folder, application permission only for SMB.
    - Snapshot Replication → Snapshots → `pve-backup` → Settings: daily at 04:00, keep 7 days, immutable snapshots 7 days.
 2. OPNsense: alias `nas` = `10.10.20.30`; MGMT rule pass TCP from `10.10.10.10` to `nas` port 445.
-3. jukebox, from `ansible/` (needs root SSH to pve with `~/.ssh/id_ed25519_proxmox` and an exported `BW_SESSION`):
+3. jukebox: root SSH to pve with the key only (the web UI and its console keep the root password):
+   ```bash
+   ssh-copy-id -i ~/.ssh/id_ed25519_proxmox.pub root@10.10.10.10
+   ssh -i ~/.ssh/id_ed25519_proxmox -o IdentitiesOnly=yes -o PasswordAuthentication=no root@10.10.10.10 pveversion
+   ```
+   Then on pve, keeping the session open until a new key login works:
+   ```bash
+   printf 'PermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/10-homelab.conf
+   sshd -t && systemctl reload ssh
+   ```
+4. jukebox, from `ansible/` with an exported `BW_SESSION`:
    ```bash
    ansible-playbook pve-backup.yml
    ```
-4. pve: first backup and restore test (restores the newest backup of VM 102 as VM 999 without network, then removes it):
+5. pve: first backup and restore test (restores the newest backup of VM 102 as VM 999 without network, then removes it):
    ```bash
    vzdump --all --storage nas-backup --mode snapshot --compress zstd --notes-template '{{guestname}}'
    f=$(pvesm list nas-backup --vmid 102 | awk 'NR>1{print $1}' | sort | tail -n1)
