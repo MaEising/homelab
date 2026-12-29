@@ -16,6 +16,10 @@ Gateway `10.10.40.1`, DHCP `10.10.40.100–200`. Rules, top to bottom:
 
 Alias `quizdon_backend` = `10.10.40.187`. Nothing is published inbound; quizdon.splitpack.de reaches the VM only through its outbound Cloudflare tunnel.
 
+## Backups
+
+- OPNsense alias `nas` = `10.10.20.30`. MGMT rule: TCP from pve (`10.10.10.10`) to `nas` port 445 (SMB3, encryption forced). See `docs/backup.md`.
+
 ## Remote access over Tailscale
 
 - The access point (`10.10.10.3`) is the subnet router and advertises `10.10.10.0/24`, `10.10.20.0/24`, `10.10.40.0/24` (approved in the Tailscale admin console).
