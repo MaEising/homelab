@@ -1,0 +1,153 @@
+---
+# Nightly backups of every VM on pve to an SMB share on the Synology NAS.
+# Proxmox prunes old backups after each successful run; the NAS adds
+# immutable snapshots and a quota. See docs/backup.md.
+- name: Back up all VMs to the NAS
+  hosts: proxmox
+  gather_facts: false
+  vars:
+    pve_backup_storage: nas-backup
+    pve_backup_server: 10.10.20.30
+    pve_backup_share: pve-backup
+    pve_backup_user: pve-backup
+    # Bitwarden item (exact name) whose password is the NAS user's password.
+    pve_backup_item: NAS pve-backup
+    pve_backup_prune: keep-daily=7,keep-weekly=4
+    pve_backup_job: homelab-nightly
+    # Set to true after changing the NAS user's password in DSM and Bitwarden.
+    pve_backup_update_password: false
+    pve_backup_job_settings:
+      schedule: "02:30"
+      storage: "{{ pve_backup_storage }}"
+      all: 1
+      mode: snapshot
+      compress: zstd
+      enabled: 1
+      repeat-missed: 1
+      notes-template: "{{ '{{guestname}}' }}"
+  pre_tasks:
+    - name: Require an unlocked Bitwarden session on the controller
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.env', 'BW_SESSION') | length > 0
+        fail_msg: "Unlock Bitwarden first: export BW_SESSION=$(bw unlock --raw)"
+        quiet: true
+
+    - name: Read the NAS password from Bitwarden
+      ansible.builtin.set_fact:
+        pve_backup_password: "{{ lookup('ansible.builtin.pipe', 'bw get password ' ~ (pve_backup_item | quote) ~ ' --nointeraction') }}"
+      no_log: true
+
+    - name: Require the NAS password
+      ansible.builtin.assert:
+        that: pve_backup_password | length > 0
+        fail_msg: "The Bitwarden item '{{ pve_backup_item }}' has an empty password field."
+        quiet: true
+
+  tasks:
+    - name: Read the configured storages
+      ansible.builtin.command:
+        argv: [pvesh, get, /storage, --output-format, json]
+      register: pve_backup_storages
+      changed_when: false
+
+    - name: Add the NAS share as backup storage
+      ansible.builtin.command:
+        argv:
+          - pvesm
+          - add
+          - cifs
+          - "{{ pve_backup_storage }}"
+          - --server
+          - "{{ pve_backup_server }}"
+          - --share
+          - "{{ pve_backup_share }}"
+          - --username
+          - "{{ pve_backup_user }}"
+          - --password
+          - "{{ pve_backup_password }}"
+          - --smbversion
+          - "3.11"
+          - --options
+          - seal
+          - --content
+          - backup
+          - --prune-backups
+          - "{{ pve_backup_prune }}"
+      when: pve_backup_storage not in (pve_backup_storages.stdout | from_json | map(attribute='storage'))
+      no_log: true
+
+    - name: Read the backup storage settings
+      ansible.builtin.command:
+        argv: [pvesh, get, "/storage/{{ pve_backup_storage }}", --output-format, json]
+      register: pve_backup_storage_config
+      changed_when: false
+
+    - name: Require the expected server and share
+      vars:
+        current: "{{ pve_backup_storage_config.stdout | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - current.get('type') == 'cifs'
+          - current.get('server') == pve_backup_server
+          - current.get('share') == pve_backup_share
+        fail_msg: "Storage {{ pve_backup_storage }} points elsewhere; check: pvesh get /storage/{{ pve_backup_storage }}"
+        quiet: true
+
+    - name: Keep retention, content and encryption current
+      vars:
+        current: "{{ pve_backup_storage_config.stdout | from_json }}"
+      ansible.builtin.command:
+        argv: [pvesm, set, "{{ pve_backup_storage }}", --content, backup, --options, seal, --prune-backups, "{{ pve_backup_prune }}"]
+      when: >-
+        current.get('prune-backups') != pve_backup_prune
+        or current.get('content') != 'backup'
+        or current.get('options') != 'seal'
+
+    - name: Update the stored NAS password
+      ansible.builtin.command:
+        argv: [pvesm, set, "{{ pve_backup_storage }}", --password, "{{ pve_backup_password }}"]
+      when: pve_backup_update_password | bool
+      no_log: true
+
+    - name: Wait until the share is mounted
+      ansible.builtin.command:
+        argv: [pvesh, get, "/nodes/{{ inventory_hostname }}/storage/{{ pve_backup_storage }}/status", --output-format, json]
+      register: pve_backup_status
+      until: (pve_backup_status.stdout | from_json).get('active', 0) | int == 1
+      retries: 6
+      delay: 5
+      changed_when: false
+
+    - name: Read the backup jobs
+      ansible.builtin.command:
+        argv: [pvesh, get, /cluster/backup, --output-format, json]
+      register: pve_backup_jobs
+      changed_when: false
+
+    - name: Compare the nightly job with the wanted settings
+      vars:
+        current: "{{ pve_backup_jobs.stdout | from_json | selectattr('id', 'equalto', pve_backup_job) | first | default({}) }}"
+      ansible.builtin.set_fact:
+        pve_backup_job_exists: "{{ current != {} }}"
+        pve_backup_job_drift: >-
+          {%- set out = [] -%}
+          {%- for k, v in pve_backup_job_settings.items() -%}
+          {%- if (current.get(k, '') | string) != (v | string) -%}{%- set _ = out.append(k) -%}{%- endif -%}
+          {%- endfor -%}
+          {{ out }}
+        pve_backup_job_args: >-
+          {%- set out = [] -%}
+          {%- for k, v in pve_backup_job_settings.items() -%}
+          {%- set _ = out.extend(['--' ~ k, v | string]) -%}
+          {%- endfor -%}
+          {{ out }}
+
+    - name: Create the nightly job
+      ansible.builtin.command:
+        argv: "{{ ['pvesh', 'create', '/cluster/backup', '--id', pve_backup_job] + pve_backup_job_args }}"
+      when: not pve_backup_job_exists
+
+    - name: Update the nightly job
+      ansible.builtin.command:
+        argv: "{{ ['pvesh', 'set', '/cluster/backup/' ~ pve_backup_job] + pve_backup_job_args }}"
+      when: pve_backup_job_exists and pve_backup_job_drift | length > 0
