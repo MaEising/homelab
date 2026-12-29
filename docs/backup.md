@@ -26,7 +26,7 @@ NAS (DS220+, 10.10.20.30, DIENSTE)
 | OpenTofu state | inside VM 101: PostgreSQL `tofu_state` and daily dumps `/var/backups/tofu-state/tofu_state-<date>.sql.gz` (30 days) | backup of VM 101 |
 | Deleted or overwritten backup files | Btrfs snapshots of `pve-backup` | NAS, 7 days |
 
-Not covered: secrets on pve (`every `priv/` directory: token secrets, passwords; `*.key`, `*.pw`), ISO/import images in `local`, OPNsense configuration, NAS configuration, Vaultwarden (own backup), any copy outside the house.
+Not covered: secrets on pve (every `priv/` directory: token secrets, passwords; `*.key`, `*.pw`), ISO/import images in `local`, OPNsense configuration, NAS configuration, Vaultwarden (own backup), any copy outside the house.
 
 ## Backup mode
 
