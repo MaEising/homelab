@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Backup metrics for node_exporter's textfile collector: newest backup per VM on
+# nas-backup and the newest host configuration archive. Run by a systemd timer.
+set -uo pipefail
+storage=nas-backup
+dir=/var/lib/prometheus/node-exporter
+out="$dir/pve_backup.prom"
+tmp=$(mktemp "$dir/.pve_backup.XXXXXX")
+
+{
+  echo "# HELP pve_backup_metrics_timestamp_seconds Last run of pve-backup-metrics."
+  echo "# TYPE pve_backup_metrics_timestamp_seconds gauge"
+  echo "pve_backup_metrics_timestamp_seconds $(date +%s)"
+  echo "# HELP pve_backup_storage_up Whether the backup storage answered."
+  echo "# TYPE pve_backup_storage_up gauge"
+  if json=$(pvesh get "/nodes/$(hostname)/storage/$storage/content" --content backup --output-format json 2>/dev/null); then
+    echo "pve_backup_storage_up 1"
+    printf '%s' "$json" | python3 -c '
+import json, sys
+latest = {}
+for volume in json.load(sys.stdin):
+    vmid = str(volume.get("vmid", ""))
+    if vmid:
+        latest[vmid] = max(latest.get(vmid, 0), int(volume.get("ctime", 0)))
+print("# HELP pve_backup_last_timestamp_seconds Creation time of the newest backup per VM.")
+print("# TYPE pve_backup_last_timestamp_seconds gauge")
+for vmid, ts in sorted(latest.items()):
+    print(f"pve_backup_last_timestamp_seconds{{vmid=\"{vmid}\"}} {ts}")
+'
+  else
+    echo "pve_backup_storage_up 0"
+  fi
+  newest=$(find "/mnt/pve/$storage/host" -name 'pve-host-*.tar.gz' -printf '%T@\n' 2>/dev/null | sort -n | tail -n1)
+  if [ -n "$newest" ]; then
+    echo "# HELP pve_host_config_backup_timestamp_seconds Modification time of the newest host configuration archive."
+    echo "# TYPE pve_host_config_backup_timestamp_seconds gauge"
+    echo "pve_host_config_backup_timestamp_seconds ${newest%.*}"
+  fi
+} > "$tmp"
+
+chmod 0644 "$tmp"
+mv -f -- "$tmp" "$out"

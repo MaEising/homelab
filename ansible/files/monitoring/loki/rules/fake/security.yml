@@ -1,0 +1,19 @@
+# Log-based security alerts, evaluated by the Loki ruler.
+groups:
+  - name: security
+    rules:
+      - alert: SSHLoginFailures
+        expr: |
+          sum by (host) (count_over_time({job="journal", unit="ssh.service"} |~ "Failed password|Invalid user|authentication failure" [10m])) > 10
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.host }}: {{ $value }} failed SSH logins in 10 minutes"
+
+      - alert: IDSAlert
+        expr: |
+          sum by (host) (count_over_time({job="syslog", app="suricata"} [5m])) > 0
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: "Suricata on {{ $labels.host }}: {{ $value }} alerts in 5 minutes"

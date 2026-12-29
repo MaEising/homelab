@@ -1,0 +1,106 @@
+# Managed by ansible/monitoring.yml. Host networking: internal services listen
+# on 127.0.0.1; Grafana (3000), Loki push (3100) and syslog (1514) are reachable
+# from the network, the last two only from the sources in nftables.
+x-service: &service
+  network_mode: host
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  prometheus:
+    <<: *service
+    image: {{ monitoring_images.prometheus }}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=20GB
+      - --web.listen-address=127.0.0.1:9090
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - ./data/prometheus:/prometheus
+
+  alertmanager:
+    <<: *service
+    image: {{ monitoring_images.alertmanager }}
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=127.0.0.1:9093
+      - --cluster.listen-address=
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+      - ./data/alertmanager:/alertmanager
+
+  blackbox:
+    <<: *service
+    image: {{ monitoring_images.blackbox }}
+    command:
+      - --config.file=/etc/blackbox/blackbox.yml
+      - --web.listen-address=127.0.0.1:9115
+    cap_add: [NET_RAW]
+    read_only: true
+    volumes:
+      - ./blackbox:/etc/blackbox:ro
+
+  snmp:
+    <<: *service
+    image: {{ monitoring_images.snmp }}
+    user: "65534:65534"
+    command:
+      - --config.file=/etc/snmp_exporter/snmp.yml
+      - --config.file=/etc/snmp-auth/auth.yml
+      - --web.listen-address=127.0.0.1:9116
+    read_only: true
+    volumes:
+      - ./snmp:/etc/snmp-auth:ro
+
+  pve:
+    <<: *service
+    image: {{ monitoring_images.pve }}
+    user: "65534:65534"
+    command:
+      - --config.file=/etc/pve-exporter/pve.yml
+      - --web.listen-address=127.0.0.1:9221
+    read_only: true
+    volumes:
+      - ./pve:/etc/pve-exporter:ro
+
+  loki:
+    <<: *service
+    image: {{ monitoring_images.loki }}
+    command: [-config.file=/etc/loki/config.yml]
+    volumes:
+      - ./loki:/etc/loki:ro
+      - ./data/loki:/loki
+
+  alloy:
+    <<: *service
+    image: {{ monitoring_images.alloy }}
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=127.0.0.1:12345
+    volumes:
+      - ./alloy:/etc/alloy:ro
+      - ./data/alloy:/var/lib/alloy/data
+      - /var/log/journal:/var/log/journal:ro
+      - /run/log/journal:/run/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+
+  grafana:
+    <<: *service
+    image: {{ monitoring_images.grafana }}
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/grafana/admin-password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SERVER_HTTP_PORT: "3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana-dashboards:ro
+      - ./grafana/admin-password:/run/grafana/admin-password:ro
+      - ./data/grafana:/var/lib/grafana

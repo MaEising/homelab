@@ -1,0 +1,86 @@
+# Managed by ansible/monitoring.yml.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["127.0.0.1:9093"]
+
+scrape_configs:
+  - job_name: monitoring
+    static_configs:
+      - targets: ["127.0.0.1:9090"]
+        labels: {component: prometheus}
+      - targets: ["127.0.0.1:9093"]
+        labels: {component: alertmanager}
+      - targets: ["127.0.0.1:3100"]
+        labels: {component: loki}
+      - targets: ["127.0.0.1:12345"]
+        labels: {component: alloy}
+
+  - job_name: node
+    static_configs:
+{% for host in groups['monitoring_agents'] | sort %}
+      - targets: ["{{ hostvars[host].ansible_host }}:9100"]
+        labels: {instance: {{ host }}}
+{% endfor %}
+{% for name, address in monitoring_external_nodes.items() %}
+      - targets: ["{{ address }}:9100"]
+        labels: {instance: {{ name }}}
+{% endfor %}
+
+  - job_name: pve
+    metrics_path: /pve
+    params:
+      module: [default]
+      cluster: ["1"]
+      node: ["1"]
+    static_configs:
+      - targets: ["{{ monitoring_pve_host }}"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - target_label: instance
+        replacement: pve
+      - target_label: __address__
+        replacement: 127.0.0.1:9221
+
+  - job_name: snmp
+    metrics_path: /snmp
+    params:
+      module: [system,if_mib,synology]
+      auth: [nas]
+    static_configs:
+      - targets: ["{{ monitoring_nas }}"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - target_label: instance
+        replacement: nas
+      - target_label: __address__
+        replacement: 127.0.0.1:9116
+
+{% for module, targets in monitoring_probes.items() %}
+  - job_name: blackbox_{{ module }}
+    metrics_path: /probe
+    params:
+      module: [{{ module }}]
+    static_configs:
+      - targets:
+{% for target in targets %}
+          - "{{ target }}"
+{% endfor %}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 127.0.0.1:9115
+
+{% endfor %}

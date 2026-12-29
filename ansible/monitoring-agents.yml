@@ -1,0 +1,149 @@
+---
+# Agents for the monitoring VM (docs/monitoring.md): node_exporter on every host
+# in monitoring_agents, reachable only from the monitoring VM, and Alloy shipping
+# the systemd journal to Loki. pve also exports backup metrics.
+- name: Install the monitoring agents
+  hosts: monitoring_agents
+  become: true
+  pre_tasks:
+    - name: Require the address of the monitoring VM in the inventory
+      ansible.builtin.assert:
+        that: monitoring_host is regex('^\d+\.\d+\.\d+\.\d+$')
+        fail_msg: "Set ansible_host of 'monitoring' in ansible/inventory.ini (docs/monitoring.md)."
+        quiet: true
+
+  tasks:
+    - name: Install node_exporter
+      ansible.builtin.apt:
+        name: [prometheus-node-exporter]
+        install_recommends: false
+        update_cache: true
+
+    - name: Start node_exporter on boot
+      ansible.builtin.systemd_service:
+        name: prometheus-node-exporter.service
+        enabled: true
+        state: started
+
+    - name: Allow node_exporter only from the monitoring VM
+      ansible.builtin.include_tasks: tasks/nft-restrict.yml
+      vars:
+        nft_table: homelab_node_exporter
+        nft_ports: [9100]
+        nft_sources: ["127.0.0.1", "{{ monitoring_host }}"]
+
+    - name: Ship the journal with Alloy
+      when: inventory_hostname != 'monitoring'
+      block:
+        - name: Create the apt keyring directory
+          ansible.builtin.file:
+            path: /etc/apt/keyrings
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Add Grafana's signing key
+          ansible.builtin.get_url:
+            url: https://apt.grafana.com/gpg.key
+            dest: /etc/apt/keyrings/grafana.asc
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Add Grafana's apt repository
+          ansible.builtin.deb822_repository:
+            name: grafana
+            types: deb
+            uris: https://apt.grafana.com
+            suites: stable
+            components: main
+            signed_by: /etc/apt/keyrings/grafana.asc
+
+        - name: Install Alloy
+          ansible.builtin.apt:
+            name: [alloy]
+            update_cache: true
+
+        - name: Let Alloy read the journal
+          ansible.builtin.user:
+            name: alloy
+            groups: [systemd-journal]
+            append: true
+          notify: Restart Alloy
+
+        - name: Configure Alloy
+          ansible.builtin.template:
+            src: monitoring/agent.alloy.j2
+            dest: /etc/alloy/config.alloy
+            owner: root
+            group: alloy
+            mode: "0640"
+          notify: Restart Alloy
+
+        - name: Start Alloy on boot
+          ansible.builtin.systemd_service:
+            name: alloy.service
+            enabled: true
+            state: started
+
+    - name: Export backup metrics on pve
+      when: inventory_hostname in groups['proxmox']
+      block:
+        - name: Install the backup metrics script
+          ansible.builtin.copy:
+            src: files/monitoring/pve-backup-metrics
+            dest: /usr/local/sbin/pve-backup-metrics
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Install the backup metrics units
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/{{ item.name }}
+            owner: root
+            group: root
+            mode: "0644"
+            content: "{{ item.content }}"
+          loop:
+            - name: pve-backup-metrics.service
+              content: |
+                [Unit]
+                Description=Backup metrics for node_exporter
+
+                [Service]
+                Type=oneshot
+                ExecStart=/usr/local/sbin/pve-backup-metrics
+            - name: pve-backup-metrics.timer
+              content: |
+                [Unit]
+                Description=Update backup metrics every 15 minutes
+
+                [Timer]
+                OnCalendar=*:0/15
+                OnBootSec=2min
+
+                [Install]
+                WantedBy=timers.target
+          loop_control:
+            label: "{{ item.name }}"
+          register: pve_backup_metrics_units
+
+        - name: Enable the backup metrics timer
+          ansible.builtin.systemd_service:
+            name: pve-backup-metrics.timer
+            enabled: true
+            state: started
+            daemon_reload: "{{ pve_backup_metrics_units.changed }}"
+
+        - name: Write the backup metrics now
+          ansible.builtin.systemd_service:
+            name: pve-backup-metrics.service
+            state: started
+          changed_when: false
+
+  handlers:
+    - name: Restart Alloy
+      ansible.builtin.systemd_service:
+        name: alloy.service
+        state: restarted

@@ -1,0 +1,93 @@
+# Prometheus alerting rules. Delivered to Telegram by Alertmanager.
+groups:
+  - name: availability
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }} ({{ $labels.job }}) is not reachable for scraping"
+
+      - alert: ProbeFailed
+        expr: probe_success == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Probe {{ $labels.job }} failed for {{ $labels.instance }}"
+
+      - alert: CertificateExpiresSoon
+        expr: probe_ssl_earliest_cert_expiry - time() < 14 * 86400
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "TLS certificate of {{ $labels.instance }} expires in {{ $value | humanizeDuration }}"
+
+  - name: resources
+    rules:
+      - alert: DiskAlmostFull
+        expr: |
+          node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"}
+            / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} < 0.15
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }}: {{ $labels.mountpoint }} has {{ $value | humanizePercentage }} free"
+
+      - alert: MemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }}: {{ $value | humanizePercentage }} memory available"
+
+      - alert: RebootRequired
+        expr: node_reboot_required > 0
+        for: 24h
+        labels: {severity: info}
+        annotations:
+          summary: "{{ $labels.instance }} waits for a reboot for more than a day"
+
+      - alert: ProxmoxStorageAlmostFull
+        expr: pve_disk_usage_bytes{id=~"storage/.*"} / pve_disk_size_bytes{id=~"storage/.*"} > 0.85
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Proxmox {{ $labels.id }} is {{ $value | humanizePercentage }} full"
+
+  - name: backups
+    rules:
+      - alert: GuestWithoutBackupJob
+        expr: pve_not_backed_up_total > 0
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.id }} is not covered by a backup job"
+
+      - alert: BackupTooOld
+        expr: time() - pve_backup_last_timestamp_seconds > 30 * 3600
+        for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "Newest backup of VM {{ $labels.vmid }} is {{ $value | humanizeDuration }} old"
+
+      - alert: HostConfigBackupTooOld
+        expr: time() - pve_host_config_backup_timestamp_seconds > 30 * 3600
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Newest pve host configuration archive is {{ $value | humanizeDuration }} old"
+
+      - alert: BackupStorageOffline
+        expr: pve_backup_storage_up == 0
+        for: 30m
+        labels: {severity: critical}
+        annotations:
+          summary: "Backup storage nas-backup is not mounted on pve"
+
+      - alert: BackupMetricsStale
+        expr: time() - pve_backup_metrics_timestamp_seconds > 3600
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Backup metrics on pve were not updated for {{ $value | humanizeDuration }}"

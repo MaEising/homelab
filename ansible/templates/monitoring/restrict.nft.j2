@@ -1,0 +1,16 @@
+# Managed by ansible/monitoring.yml: allows {{ nft_ports | join(', ') }} only from the listed sources.
+table inet {{ nft_table }}
+delete table inet {{ nft_table }}
+
+table inet {{ nft_table }} {
+  set allowed {
+    type ipv4_addr
+    elements = { {{ nft_sources | unique | join(', ') }} }
+  }
+
+  chain input {
+    type filter hook input priority 0; policy accept;
+    meta nfproto ipv4 th dport { {{ nft_ports | join(', ') }} } ip saddr != @allowed drop
+    meta nfproto ipv6 th dport { {{ nft_ports | join(', ') }} } ip6 saddr != ::1 drop
+  }
+}

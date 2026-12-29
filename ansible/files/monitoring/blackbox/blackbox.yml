@@ -1,0 +1,47 @@
+# Blackbox exporter modules referenced by monitoring_probes.
+modules:
+  http_2xx:
+    prober: http
+    timeout: 10s
+    http:
+      preferred_ip_protocol: ip4
+
+  http_pve:
+    prober: http
+    timeout: 10s
+    http:
+      preferred_ip_protocol: ip4
+      tls_config:
+        ca_file: /etc/blackbox/pve-root-ca.pem
+
+  http_opnsense:
+    prober: http
+    timeout: 10s
+    http:
+      preferred_ip_protocol: ip4
+      tls_config:
+        ca_file: /etc/blackbox/opnsense-ca.pem
+
+  # Availability only, for services with a self-signed certificate.
+  http_selfsigned:
+    prober: http
+    timeout: 10s
+    http:
+      preferred_ip_protocol: ip4
+      tls_config:
+        insecure_skip_verify: true
+
+  icmp:
+    prober: icmp
+    timeout: 5s
+    icmp:
+      preferred_ip_protocol: ip4
+
+  dns:
+    prober: dns
+    timeout: 5s
+    dns:
+      query_name: OPNsense.internal
+      query_type: A
+      preferred_ip_protocol: ip4
+      valid_rcodes: [NOERROR]

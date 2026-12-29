@@ -1,0 +1,10 @@
+# Managed by ansible/monitoring.yml. SNMPv3 user of the NAS (DSM: Control Panel → Terminal & SNMP → SNMP).
+auths:
+  nas:
+    version: 3
+    username: "{{ monitoring_snmp_user }}"
+    security_level: authPriv
+    auth_protocol: SHA
+    password: "{{ monitoring_snmp_password }}"
+    priv_protocol: AES
+    priv_password: "{{ monitoring_snmp_password }}"

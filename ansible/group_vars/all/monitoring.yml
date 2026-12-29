@@ -1,0 +1,52 @@
+---
+# Monitoring stack settings shared by monitoring.yml and monitoring-agents.yml.
+# The address of the monitoring VM comes from the inventory (host "monitoring").
+monitoring_host: "{{ hostvars['monitoring'].ansible_host }}"
+
+# Pinned images; update deliberately (docs/monitoring.md).
+monitoring_images:
+  prometheus: prom/prometheus:v3.17.0
+  alertmanager: prom/alertmanager:v0.35.1
+  blackbox: prom/blackbox-exporter:v0.30.0
+  snmp: prom/snmp-exporter:v0.31.0
+  pve: prompve/prometheus-pve-exporter:3.12.0
+  loki: grafana/loki:3.6.24
+  alloy: grafana/alloy:v1.23.0
+  grafana: grafana/grafana:13.4.1
+
+# Bitwarden items (exact names). Missing generated items are created by monitoring.yml.
+monitoring_bw_telegram: Telegram homelab-alerts   # username: chat ID, password: bot token
+monitoring_bw_grafana: Grafana admin               # password, generated
+monitoring_bw_snmp: NAS snmp monitoring            # username + password, generated
+monitoring_bw_pve: Proxmox monitoring token        # password: token secret, created with the token
+
+# node_exporter on hosts that Ansible does not manage.
+monitoring_external_nodes:
+  opnsense: 10.10.20.1   # os-node_exporter plugin, listening on DIENSTE
+  access-point: 10.10.10.3   # OpenWrt prometheus-node-exporter-lua
+
+monitoring_nas: 10.10.20.30
+
+# Blackbox probes, one list per module.
+monitoring_probes:
+  http_2xx:
+    - https://quizdon.splitpack.de/health
+  http_pve:
+    - "{{ monitoring_pve_url }}"
+  http_opnsense:
+    - https://OPNsense.internal/
+  http_selfsigned:
+    - https://10.10.20.30:5001/
+  icmp:
+    - 10.10.10.1    # OPNsense
+    - 10.10.10.2    # switch
+    - 10.10.10.3    # access point
+    - 10.10.10.10   # pve
+    - 10.10.20.30   # NAS
+  dns:
+    - 10.10.20.1    # Unbound on OPNsense
+
+# Derived from infra/proxmox/config/homelab.json.
+monitoring_homelab: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../infra/proxmox/config/homelab.json') | from_json }}"
+monitoring_pve_url: "{{ monitoring_homelab.proxmox.base_url }}"
+monitoring_pve_host: "{{ monitoring_pve_url | urlsplit('hostname') }}"
