@@ -1,0 +1,55 @@
+---
+# Restrict TCP/UDP ports to a list of IPv4 sources with an own nftables table,
+# loaded by a systemd unit. Leaves all other rules (Docker, pve-firewall) alone.
+# Vars: nft_table, nft_ports (list), nft_sources (list of IPv4 addresses).
+- name: Install nftables
+  ansible.builtin.apt:
+    name: [nftables]
+
+- name: Create the rule directory
+  ansible.builtin.file:
+    path: /etc/homelab
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the {{ nft_table }} rules
+  ansible.builtin.template:
+    src: monitoring/restrict.nft.j2
+    dest: /etc/homelab/{{ nft_table }}.nft
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/nft -c -f %s
+  register: nft_rules
+
+- name: Install the {{ nft_table }} unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/{{ nft_table }}.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=nftables table {{ nft_table }}
+      After=network-pre.target
+      Wants=network-pre.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/homelab/{{ nft_table }}.nft
+      ExecReload=/usr/sbin/nft -f /etc/homelab/{{ nft_table }}.nft
+      ExecStop=/usr/sbin/nft delete table inet {{ nft_table }}
+
+      [Install]
+      WantedBy=multi-user.target
+  register: nft_unit
+
+- name: Load the {{ nft_table }} rules
+  ansible.builtin.systemd_service:
+    name: "{{ nft_table }}.service"
+    enabled: true
+    state: "{{ 'restarted' if (nft_rules.changed or nft_unit.changed) else 'started' }}"
+    daemon_reload: "{{ nft_unit.changed }}"

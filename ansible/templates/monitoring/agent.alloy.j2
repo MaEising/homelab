@@ -1,0 +1,26 @@
+// Managed by ansible/monitoring-agents.yml: ships the systemd journal to Loki.
+loki.write "monitoring" {
+  endpoint {
+    url = "http://{{ monitoring_host }}:3100/loki/api/v1/push"
+  }
+}
+
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "system" {
+  forward_to    = [loki.write.monitoring.receiver]
+  relabel_rules = loki.relabel.journal.rules
+  labels        = {job = "journal", host = "{{ inventory_hostname }}"}
+}

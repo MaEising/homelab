@@ -49,7 +49,7 @@ Not covered: secrets on pve (every `priv/` directory: token secrets, passwords; 
 |---|---|
 | Storage `nas-backup`, job `homelab-nightly`, host configuration timer | `ansible/pve-backup.yml` (host `pve` in `ansible/inventory.ini`) |
 | SMB password | Bitwarden item `NAS pve-backup`; on pve in `/etc/pve/priv/storage/nas-backup.pw` |
-| Firewall rule | `docs/network-access.md` |
+| Firewall rule | OPNsense ([network.md](network.md)) |
 | DSM settings | setup below (manual) |
 
 ## Setup

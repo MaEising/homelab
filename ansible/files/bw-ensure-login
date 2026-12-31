@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Create a Bitwarden login item unless an item with this name exists.
+# Usage: bw-ensure-login <name> [username]
+# The password is generated, or taken from the environment variable BW_NEW_PASSWORD.
+# Prints "exists" or "created". Never prints the password.
+set -euo pipefail
+name=$1
+username=${2:-}
+if bw get item "$name" --nointeraction >/dev/null 2>&1; then
+  echo exists
+  exit 0
+fi
+password=${BW_NEW_PASSWORD:-$(bw generate --uppercase --lowercase --number --length 32 --nointeraction)}
+NAME=$name USERNAME=$username PASSWORD=$password python3 -c '
+import json, os
+print(json.dumps({
+    "type": 1, "name": os.environ["NAME"], "notes": None, "favorite": False,
+    "fields": [], "organizationId": None, "folderId": None, "reprompt": 0,
+    "login": {"uris": [], "username": os.environ["USERNAME"] or None,
+              "password": os.environ["PASSWORD"], "totp": None},
+    "secureNote": None, "card": None, "identity": None,
+}))' | bw encode | bw create item --nointeraction >/dev/null
+echo created

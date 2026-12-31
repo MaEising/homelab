@@ -1,0 +1,341 @@
+---
+# Monitoring VM: Prometheus, Alertmanager (Telegram), Grafana, Loki, Alloy and
+# exporters as Docker Compose. See docs/monitoring.md. Run monitoring-agents.yml
+# afterwards for node_exporter and log shipping on the hosts.
+- name: Prepare Bitwarden items on the controller
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require an unlocked Bitwarden session
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.env', 'BW_SESSION') | length > 0
+        fail_msg: "Unlock Bitwarden first: export BW_SESSION=$(bw unlock --raw)"
+        quiet: true
+
+    - name: Create generated items that are missing
+      ansible.builtin.command:
+        argv: ["{{ playbook_dir }}/files/bw-ensure-login", "{{ item.name }}", "{{ item.username }}"]
+      loop:
+        - {name: "{{ monitoring_bw_grafana }}", username: admin}
+        - {name: "{{ monitoring_bw_snmp }}", username: monitoring}
+      register: monitoring_bw_items
+      changed_when: monitoring_bw_items.stdout == 'created'
+
+- name: Read-only Proxmox token for the pve exporter
+  hosts: proxmox
+  gather_facts: false
+  vars:
+    pve_user: monitoring@pve
+    pve_token_name: prometheus
+  tasks:
+    - name: Check the Bitwarden item
+      ansible.builtin.command:
+        argv: [bw, get, password, "{{ monitoring_bw_pve }}", --nointeraction]
+      delegate_to: localhost
+      register: pve_token_item
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Read the Proxmox users
+      ansible.builtin.command:
+        argv: [pveum, user, list, --output-format, json]
+      register: pve_users
+      changed_when: false
+
+    - name: Read the tokens of {{ pve_user }}
+      ansible.builtin.command:
+        argv: [pveum, user, token, list, "{{ pve_user }}", --output-format, json]
+      register: pve_tokens
+      changed_when: false
+      when: pve_user in (pve_users.stdout | from_json | map(attribute='userid'))
+
+    - name: Decide whether to create the token
+      ansible.builtin.set_fact:
+        pve_token_exists: "{{ pve_tokens.stdout is defined and pve_token_name in (pve_tokens.stdout | from_json | map(attribute='tokenid')) }}"
+        pve_item_exists: "{{ pve_token_item.rc == 0 and pve_token_item.stdout | length > 0 }}"
+
+    - name: Require token and Bitwarden item to match
+      ansible.builtin.assert:
+        that: pve_token_exists == pve_item_exists
+        fail_msg: >-
+          {{ 'Token exists without Bitwarden item: run on pve "pveum user token remove ' ~ pve_user ~ ' ' ~ pve_token_name ~ '", then rerun.'
+             if pve_token_exists else
+             'Bitwarden item "' ~ monitoring_bw_pve ~ '" exists without token: delete the item, then rerun.' }}
+        quiet: true
+
+    - name: Create {{ pve_user }}
+      ansible.builtin.command:
+        argv: [pveum, user, add, "{{ pve_user }}", --comment, "Prometheus pve exporter (read-only)"]
+      when: pve_user not in (pve_users.stdout | from_json | map(attribute='userid'))
+
+    - name: Create the token and grant read-only access
+      when: not pve_token_exists
+      block:
+        - name: Grant PVEAuditor to {{ pve_user }}
+          ansible.builtin.command:
+            argv: [pveum, acl, modify, /, --users, "{{ pve_user }}", --roles, PVEAuditor]
+
+        - name: Create the token
+          ansible.builtin.command:
+            argv: [pveum, user, token, add, "{{ pve_user }}", "{{ pve_token_name }}", --privsep, "1", --output-format, json]
+          register: pve_token_new
+          no_log: true
+
+        - name: Grant PVEAuditor to the token
+          ansible.builtin.command:
+            argv: [pveum, acl, modify, /, --tokens, "{{ pve_user ~ '!' ~ pve_token_name }}", --roles, PVEAuditor]
+
+        - name: Store the token secret in Bitwarden
+          ansible.builtin.command:
+            argv: ["{{ playbook_dir }}/files/bw-ensure-login", "{{ monitoring_bw_pve }}", "{{ pve_user }}"]
+          environment:
+            BW_NEW_PASSWORD: "{{ (pve_token_new.stdout | from_json).value }}"
+          delegate_to: localhost
+          no_log: true
+
+    - name: Read the Proxmox CA certificate
+      ansible.builtin.slurp:
+        src: /etc/pve/pve-root-ca.pem
+      register: pve_ca
+
+- name: Set up the monitoring VM
+  hosts: monitoring
+  become: true
+  vars:
+    monitoring_dir: /opt/monitoring
+    opnsense_ca_file: "{{ lookup('ansible.builtin.env', 'HOME') }}/opnsense-ca.pem"
+    monitoring_dashboards:
+      node-exporter: 1860
+      proxmox: 10347
+      blackbox: 7587
+  pre_tasks:
+    - name: Require the address of the monitoring VM in the inventory
+      ansible.builtin.assert:
+        that: monitoring_host is regex('^\d+\.\d+\.\d+\.\d+$')
+        fail_msg: "Set ansible_host of 'monitoring' in ansible/inventory.ini (docs/monitoring.md)."
+        quiet: true
+
+    - name: Read the secrets from Bitwarden
+      ansible.builtin.set_fact:
+        monitoring_telegram_chat_id: "{{ lookup('ansible.builtin.pipe', 'bw get username ' ~ (monitoring_bw_telegram | quote) ~ ' --nointeraction') }}"
+        monitoring_telegram_token: "{{ lookup('ansible.builtin.pipe', 'bw get password ' ~ (monitoring_bw_telegram | quote) ~ ' --nointeraction') }}"
+        monitoring_grafana_password: "{{ lookup('ansible.builtin.pipe', 'bw get password ' ~ (monitoring_bw_grafana | quote) ~ ' --nointeraction') }}"
+        monitoring_snmp_user: "{{ lookup('ansible.builtin.pipe', 'bw get username ' ~ (monitoring_bw_snmp | quote) ~ ' --nointeraction') }}"
+        monitoring_snmp_password: "{{ lookup('ansible.builtin.pipe', 'bw get password ' ~ (monitoring_bw_snmp | quote) ~ ' --nointeraction') }}"
+        monitoring_pve_token: "{{ lookup('ansible.builtin.pipe', 'bw get password ' ~ (monitoring_bw_pve | quote) ~ ' --nointeraction') }}"
+      no_log: true
+
+    - name: Require complete secrets
+      ansible.builtin.assert:
+        that:
+          - monitoring_telegram_chat_id is regex('^-?\d+$')
+          - monitoring_telegram_token | length > 20
+          - monitoring_grafana_password | length > 0
+          - monitoring_snmp_user | length > 0
+          - monitoring_snmp_password | length >= 8
+          - monitoring_pve_token | length > 0
+        fail_msg: "Check the Bitwarden items in ansible/group_vars/all/monitoring.yml (Telegram: username = chat ID, password = bot token)."
+        quiet: true
+
+  tasks:
+    - name: Docker host baseline
+      ansible.builtin.import_tasks: tasks/docker-host.yml
+
+    - name: Allow Loki pushes and syslog only from known sources
+      ansible.builtin.import_tasks: tasks/nft-restrict.yml
+      vars:
+        nft_table: homelab_monitoring
+        nft_ports: [3100, 1514]
+        nft_sources: >-
+          {{ ['127.0.0.1', monitoring_host, monitoring_external_nodes.opnsense]
+             + (groups['monitoring_agents'] | map('extract', hostvars, 'ansible_host') | list) }}
+
+    - name: Create the configuration directories
+      ansible.builtin.file:
+        path: "{{ monitoring_dir }}/{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - prometheus
+        - alertmanager
+        - blackbox
+        - snmp
+        - pve
+        - loki/rules/fake
+        - alloy
+        - grafana/provisioning/datasources
+        - grafana/provisioning/dashboards
+        - grafana/dashboards
+        - data
+
+    - name: Create the data directories
+      ansible.builtin.file:
+        path: "{{ monitoring_dir }}/data/{{ item.name }}"
+        state: directory
+        owner: "{{ item.uid }}"
+        group: "{{ item.uid }}"
+        mode: "0750"
+      loop:
+        - {name: prometheus, uid: 65534}
+        - {name: alertmanager, uid: 65534}
+        - {name: loki, uid: 10001}
+        - {name: grafana, uid: 472}
+        - {name: alloy, uid: 0}
+
+    - name: Copy the static configuration
+      ansible.builtin.copy:
+        src: files/monitoring/{{ item }}
+        dest: "{{ monitoring_dir }}/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - prometheus/rules.yml
+        - blackbox/blackbox.yml
+        - loki/config.yml
+        - loki/rules/fake/security.yml
+        - alloy/config.alloy
+        - grafana/provisioning/datasources/datasources.yml
+        - grafana/provisioning/dashboards/dashboards.yml
+      notify: Restart the monitoring stack
+
+    - name: Copy the CA certificates for the probes and the pve exporter
+      ansible.builtin.copy:
+        content: "{{ item.content }}"
+        dest: "{{ monitoring_dir }}/{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - {dest: blackbox/pve-root-ca.pem, content: "{{ hostvars['pve'].pve_ca.content | b64decode }}"}
+        - {dest: pve/pve-root-ca.pem, content: "{{ hostvars['pve'].pve_ca.content | b64decode }}"}
+        - {dest: blackbox/opnsense-ca.pem, content: "{{ lookup('ansible.builtin.file', opnsense_ca_file) }}\n"}
+      loop_control:
+        label: "{{ item.dest }}"
+      notify: Restart the monitoring stack
+
+    - name: Write the generated configuration
+      ansible.builtin.template:
+        src: monitoring/{{ item.src }}
+        dest: "{{ monitoring_dir }}/{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - {src: compose.yml.j2, dest: compose.yml}
+        - {src: prometheus.yml.j2, dest: prometheus/prometheus.yml}
+      loop_control:
+        label: "{{ item.dest }}"
+      notify: Restart the monitoring stack
+
+    - name: Write the configuration with secrets
+      ansible.builtin.template:
+        src: monitoring/{{ item.src }}
+        dest: "{{ monitoring_dir }}/{{ item.dest }}"
+        owner: "{{ item.uid }}"
+        group: "{{ item.uid }}"
+        mode: "0400"
+      loop:
+        - {src: alertmanager.yml.j2, dest: alertmanager/alertmanager.yml, uid: 65534}
+        - {src: pve.yml.j2, dest: pve/pve.yml, uid: 65534}
+        - {src: snmp-auth.yml.j2, dest: snmp/auth.yml, uid: 65534}
+      loop_control:
+        label: "{{ item.dest }}"
+      no_log: true
+      notify: Restart the monitoring stack
+
+    - name: Write the secret files
+      ansible.builtin.copy:
+        content: "{{ item.content }}"
+        dest: "{{ monitoring_dir }}/{{ item.dest }}"
+        owner: "{{ item.uid }}"
+        group: "{{ item.uid }}"
+        mode: "0400"
+      loop:
+        - {dest: alertmanager/telegram-token, content: "{{ monitoring_telegram_token }}", uid: 65534}
+        - {dest: grafana/admin-password, content: "{{ monitoring_grafana_password }}", uid: 472}
+      loop_control:
+        label: "{{ item.dest }}"
+      no_log: true
+      notify: Restart the monitoring stack
+
+    - name: Download the dashboards
+      ansible.builtin.get_url:
+        url: https://grafana.com/api/dashboards/{{ item.value }}/revisions/latest/download
+        dest: "{{ monitoring_dir }}/grafana/dashboards/{{ item.key }}.json"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ monitoring_dashboards | dict2items }}"
+
+    - name: Point the dashboards at the provisioned data source
+      ansible.builtin.replace:
+        path: "{{ monitoring_dir }}/grafana/dashboards/{{ item.key }}.json"
+        regexp: '\$\{DS_[A-Za-z0-9_-]+\}'
+        replace: prometheus
+      loop: "{{ monitoring_dashboards | dict2items }}"
+
+    - name: Check the configuration before starting
+      ansible.builtin.command:
+        argv: "{{ ['docker', 'compose', 'run', '--rm', '--no-deps', '--entrypoint', item.entrypoint, item.service] + item.args }}"
+        chdir: "{{ monitoring_dir }}"
+      loop:
+        - {service: prometheus, entrypoint: promtool, args: [check, config, /etc/prometheus/prometheus.yml]}
+        - {service: alertmanager, entrypoint: amtool, args: [check-config, /etc/alertmanager/alertmanager.yml]}
+        - {service: blackbox, entrypoint: /bin/blackbox_exporter, args: [--config.file=/etc/blackbox/blackbox.yml, --config.check]}
+        - {service: loki, entrypoint: /usr/bin/loki, args: [-config.file=/etc/loki/config.yml, -verify-config]}
+        - {service: alloy, entrypoint: /bin/alloy, args: [validate, /etc/alloy/config.alloy]}
+      loop_control:
+        label: "{{ item.service }}"
+      changed_when: false
+
+    - name: Start the monitoring stack
+      ansible.builtin.command:
+        cmd: docker compose up -d --wait --remove-orphans
+        chdir: "{{ monitoring_dir }}"
+      register: monitoring_up
+      changed_when: "'Recreate' in monitoring_up.stderr or 'Created' in monitoring_up.stderr"
+
+    - name: Apply changed configuration
+      ansible.builtin.meta: flush_handlers
+
+    - name: Wait until the services are ready
+      ansible.builtin.uri:
+        url: "{{ item }}"
+      loop:
+        - http://127.0.0.1:9090/-/ready
+        - http://127.0.0.1:9093/-/ready
+        - http://127.0.0.1:3100/ready
+        - http://127.0.0.1:3000/api/health
+      register: monitoring_ready
+      until: monitoring_ready.status == 200
+      retries: 24
+      delay: 5
+      changed_when: false
+
+    - name: Read the scrape targets
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9090/api/v1/targets?state=active
+      register: monitoring_targets
+      changed_when: false
+
+    - name: Show targets that are down
+      ansible.builtin.debug:
+        msg: >-
+          {{ monitoring_targets.json.data.activeTargets | rejectattr('health', 'equalto', 'up')
+             | map(attribute='labels') | map(attribute='instance') | list
+             | default(['none'], true) }}
+
+  handlers:
+    - name: Docker host handlers
+      ansible.builtin.import_tasks: handlers/docker-host.yml
+
+    - name: Restart the monitoring stack
+      ansible.builtin.command:
+        cmd: docker compose restart
+        chdir: "{{ monitoring_dir }}"
+      changed_when: true

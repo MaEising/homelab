@@ -1,0 +1,133 @@
+---
+# Baseline for Debian guests that run Docker: time, apt over HTTPS, security
+# updates with a 04:00 reboot window, key-only SSH, Docker with hardened defaults.
+# Use with ansible/handlers/docker-host.yml.
+# Isolated VLANs only allow time from their gateway (OPNsense).
+- name: Create the timesyncd configuration directory
+  ansible.builtin.file:
+    path: /etc/systemd/timesyncd.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Use OPNsense as the time server
+  ansible.builtin.copy:
+    dest: /etc/systemd/timesyncd.conf.d/90-homelab.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Time]
+      NTP=
+      NTP={{ ansible_facts['default_ipv4']['gateway'] }}
+      FallbackNTP=
+  notify: Restart systemd-timesyncd
+
+# Isolated VLANs allow HTTPS, not HTTP.
+- name: Use the Debian mirrors over HTTPS
+  ansible.builtin.replace:
+    path: /etc/apt/sources.list.d/debian.sources
+    regexp: 'http://'
+    replace: 'https://'
+
+- name: Install security updates automatically
+  ansible.builtin.apt:
+    name: [unattended-upgrades]
+    update_cache: true
+
+- name: Enable the daily security update run
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+- name: Use local time for the reboot window
+  ansible.builtin.command:
+    argv: [timedatectl, set-timezone, Europe/Berlin]
+  when: ansible_facts['date_time']['tz'] not in ['CET', 'CEST']
+  changed_when: true
+
+# Kernel and libc updates only take effect after a reboot.
+- name: Reboot at 04:00 when an update requires it
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52homelab-reboot
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+
+# Key-only SSH for the Ansible user. This file sorts before cloud-init's
+# 50-cloud-init.conf, and sshd uses the first value it reads.
+- name: Restrict SSH to key logins of matthis
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-homelab.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      AllowUsers {{ ansible_user | default('matthis') }}
+      X11Forwarding no
+      AllowAgentForwarding no
+  notify: Reload SSH
+
+- name: Install the packages Docker's apt repository needs
+  ansible.builtin.apt:
+    name: [ca-certificates, curl]
+
+- name: Add Docker's signing key
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/debian/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Add Docker's apt repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/debian
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: stable
+    signed_by: /etc/apt/keyrings/docker.asc
+
+- name: Install Docker Engine with the Compose plugin
+  ansible.builtin.apt:
+    name: [docker-ce, docker-ce-cli, containerd.io, docker-compose-plugin]
+    update_cache: true
+
+# Defaults for every container, in case a Compose file omits them.
+- name: Harden the Docker daemon defaults
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/bin/dockerd --validate --config-file %s
+    content: |
+      {
+        "no-new-privileges": true,
+        "icc": false,
+        "live-restore": true,
+        "log-driver": "json-file",
+        "log-opts": {"max-size": "10m", "max-file": "3"}
+      }
+  notify: Restart Docker
+
+- name: Start Docker on boot
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true

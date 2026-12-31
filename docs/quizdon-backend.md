@@ -1,8 +1,8 @@
 # quizdon-backend
 
-QUIZ DON game server (VM 102, `10.10.40.187`, Sandbox VLAN 40). Two containers from `deploy/compose.yml` of the quiz_don repo: `server` (WebSocket, TCP 8080 only inside Docker) and `tunnel` (cloudflared). Public address `wss://quizdon.splitpack.de`, health check `https://quizdon.splitpack.de/health`. The VM publishes no port; the tunnel connects out. Game state lives in memory only, nothing to back up; a restart ends running games. Network rules: `docs/network-access.md`.
+QUIZ DON game server (VM 102, Sandbox VLAN 40). Two containers from `deploy/compose.yml` of the quiz_don repo: `server` (WebSocket, TCP 8080 only inside Docker) and `tunnel` (cloudflared). Public address `wss://quizdon.splitpack.de`, health check `https://quizdon.splitpack.de/health`. The VM publishes no port; the tunnel connects out. Game state lives in memory only, nothing to back up; a restart ends running games. Network zone: [network.md](network.md).
 
-Only one tunnel connector per token: stop every other copy (laptop, Hetzner VPS) before the first run, otherwise players land on servers with separate tables.
+Run only one tunnel connector per token; a second copy elsewhere splits players across servers with separate tables.
 
 ## Deploy or update (jukebox, `ansible/`)
 
@@ -17,12 +17,7 @@ set +x; BW_SESSION=$(bw unlock --raw) && export BW_SESSION && ansible-playbook q
 
 Done when the last task reports the health check as `ok`. Containers restart on boot (`restart: unless-stopped`).
 
-The playbook also hardens the VM:
-- time from OPNsense, apt over HTTPS, Docker from download.docker.com
-- daily security updates; reboot at 04:00 (Europe/Berlin) when an update requires it, which ends running games
-- SSH: keys only, no root, only `matthis`
-- Docker defaults: `no-new-privileges`, no inter-container traffic on the default bridge, `live-restore`, logs 3 × 10 MB
-- the run fails if a container publishes a port
+The playbook applies the Docker host baseline (`ansible/tasks/docker-host.yml`: time from OPNsense, apt over HTTPS, daily security updates with a 04:00 reboot window, key-only SSH, hardened Docker defaults) and fails if a container publishes a port. A reboot ends running games.
 
 ## Rotate the tunnel token
 

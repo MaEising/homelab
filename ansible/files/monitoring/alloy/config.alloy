@@ -1,0 +1,63 @@
+// Alloy on the monitoring VM: own journal and syslog from network devices into Loki.
+loki.write "local" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+}
+
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "system" {
+  forward_to    = [loki.write.local.receiver]
+  relabel_rules = loki.relabel.journal.rules
+  labels        = {job = "journal", host = "monitoring"}
+}
+
+// OPNsense (firewall, Suricata) and other devices send RFC 5424 syslog to port 1514.
+loki.relabel "syslog" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__syslog_message_hostname"]
+    target_label  = "host"
+  }
+
+  rule {
+    source_labels = ["__syslog_message_app_name"]
+    target_label  = "app"
+  }
+
+  rule {
+    source_labels = ["__syslog_message_severity"]
+    target_label  = "level"
+  }
+}
+
+loki.source.syslog "network" {
+  listener {
+    address  = "0.0.0.0:1514"
+    protocol = "udp"
+    labels   = {job = "syslog"}
+  }
+
+  listener {
+    address  = "0.0.0.0:1514"
+    protocol = "tcp"
+    labels   = {job = "syslog"}
+  }
+
+  forward_to    = [loki.write.local.receiver]
+  relabel_rules = loki.relabel.syslog.rules
+}

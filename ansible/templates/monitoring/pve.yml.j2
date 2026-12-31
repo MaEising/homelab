@@ -1,0 +1,6 @@
+# Managed by ansible/monitoring.yml.
+default:
+  user: monitoring@pve
+  token_name: prometheus
+  token_value: "{{ monitoring_pve_token }}"
+  verify_ssl: /etc/pve-exporter/pve-root-ca.pem
